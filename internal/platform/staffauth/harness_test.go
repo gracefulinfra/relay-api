@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gracefulinfra/relay-api/api"
+	"github.com/gracefulinfra/relay-api/internal/catalog"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 	"github.com/gracefulinfra/relay-api/internal/platform/idempotency"
 	"github.com/gracefulinfra/relay-api/internal/platform/server"
@@ -134,6 +135,7 @@ type env struct {
 	pool *pgxpool.Pool
 	h    http.Handler
 	logs *bytes.Buffer
+	cat  *catalog.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -148,11 +150,17 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h = server.New(&api.Server{Access: &access.Service{Pool: e.pool}}, server.Options{
+	acc := &access.Service{Pool: e.pool}
+	cat := &catalog.Service{Pool: e.pool, Grants: acc}
+	acc.ShowExists = cat.ShowExists
+	e.cat = cat
+	e.h = server.New(&api.Server{Access: acc, Catalog: cat}, server.Options{
 		Pool: e.pool, Logger: log, Registerer: prometheus.NewRegistry(),
 		Authenticator: authn,
-		Authorizer:    &staffauth.Authorizer{Policy: policy, Pool: e.pool, Log: log},
-		Idempotency:   idempotency.Options{TTL: time.Hour, LockTimeout: time.Second, MaxBody: 1 << 20, Logger: log},
+		Authorizer: &staffauth.Authorizer{Policy: policy, Pool: e.pool, Log: log, Resolvers: map[string]staffauth.ShowResolver{
+			"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision,
+		}},
+		Idempotency: idempotency.Options{TTL: time.Hour, LockTimeout: time.Second, MaxBody: 1 << 20, Logger: log},
 	})
 	return e
 }
@@ -207,4 +215,20 @@ func (e *env) admin(subject string) string {
 		e.t.Fatal(err)
 	}
 	return tok
+}
+
+// show creates a show as the network admin and returns its ID. slug doubles as the title.
+func (e *env) show(adminTok, slug string) string {
+	e.t.Helper()
+	code, body := e.do(adminTok, http.MethodPost, "/shows", `{"slug":"`+slug+`","title":"`+slug+`","author":"A","language":"en","categories":[{"name":"Technology"}]}`)
+	if code != http.StatusCreated {
+		e.t.Fatalf("create show %s = %d %s", slug, code, body)
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		e.t.Fatal(err)
+	}
+	return out.ID
 }

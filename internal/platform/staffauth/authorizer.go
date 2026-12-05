@@ -29,6 +29,11 @@ type Authorizer struct {
 	Resolvers map[string]ShowResolver // keyed by path parameter name, for example "episodeId"
 }
 
+// networkScoped names the path parameters of resources that belong to the network rather than to one
+// show (people and topics). Operations on them are authorized like collection operations: the caller
+// needs the tier on at least one show.
+var networkScoped = map[string]bool{"personId": true, "topicId": true}
+
 // Authorize implements auth.Authorizer.
 func (z *Authorizer) Authorize(ctx context.Context, actor auth.Actor, r *http.Request) bool {
 	tier, ok := z.Policy[r.Pattern]
@@ -63,6 +68,9 @@ func (z *Authorizer) Authorize(ctx context.Context, actor auth.Actor, r *http.Re
 	}
 
 	params := pathParams(r.Pattern)
+	if len(params) > 0 && networkScoped[params[0]] {
+		params = nil // a person or a topic belongs to the network, not to one show
+	}
 	if len(params) == 0 {
 		// Collection operations (a list, a search) are not about one show: the caller needs the tier on
 		// at least one show, and the handler filters its results to the shows they hold.

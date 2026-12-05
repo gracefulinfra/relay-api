@@ -192,7 +192,7 @@ func TestEveryRouteHasAPolicy(t *testing.T) {
 func TestShowScopedAccess(t *testing.T) {
 	e := newEnv(t)
 	adminTok := e.admin("root")
-	showA, showB := uuid.NewString(), uuid.NewString()
+	showA, showB := e.show(adminTok, "show-a"), e.show(adminTok, "show-b")
 
 	prodTok := e.signIn("prod-a")
 	e.do(prodTok, http.MethodGet, "/me", "")
@@ -201,19 +201,19 @@ func TestShowScopedAccess(t *testing.T) {
 		t.Fatalf("grant: %d %s", code, body)
 	}
 
-	// 501 means authorization passed and the (unimplemented) handler ran.
+	// 400 (an empty body) and 501 (an unimplemented handler) mean authorization passed and the handler ran.
 	for _, tc := range []struct {
 		name, method, path string
 		want               int
 	}{
-		{"producer on own show (producer+)", http.MethodPost, "/shows/" + showA + "/episodes", http.StatusNotImplemented},
+		{"producer on own show (producer+)", http.MethodPost, "/shows/" + showA + "/episodes", http.StatusBadRequest},
 		{"producer on another show", http.MethodPost, "/shows/" + showB + "/episodes", http.StatusForbidden},
-		{"producer reads own show (viewer+)", http.MethodGet, "/shows/" + showA + "/episodes", http.StatusNotImplemented},
+		{"producer reads own show (viewer+)", http.MethodGet, "/shows/" + showA + "/episodes", http.StatusOK},
 		{"producer reads another show", http.MethodGet, "/shows/" + showB + "/episodes", http.StatusForbidden},
 		{"producer cannot edit grants (editor+)", http.MethodGet, "/shows/" + showA + "/grants", http.StatusForbidden},
 		{"producer cannot put a grant (admin)", http.MethodPut, "/shows/" + showA + "/grants/" + prodID.String(), http.StatusForbidden},
 		{"producer cannot list staff (admin)", http.MethodGet, "/staff-users", http.StatusForbidden},
-		{"staff tier: any enabled user", http.MethodGet, "/shows", http.StatusNotImplemented},
+		{"staff tier: any enabled user", http.MethodGet, "/shows", http.StatusOK},
 		{"collection op needs the tier on some show", http.MethodGet, "/audit-events", http.StatusNotImplemented},
 		{"episode route has no show resolver yet: denied", http.MethodPost, "/episodes/" + uuid.NewString() + "/publish", http.StatusForbidden},
 	} {
@@ -259,7 +259,7 @@ func TestShowScopedAccess(t *testing.T) {
 func TestGrantLifecycleAuditAndEnable(t *testing.T) {
 	e := newEnv(t)
 	adminTok := e.admin("root")
-	show := uuid.NewString()
+	show := e.show(adminTok, "grant-show")
 	tok := e.signIn("newcomer")
 	e.do(tok, http.MethodGet, "/me", "")
 	id := e.userID("newcomer")

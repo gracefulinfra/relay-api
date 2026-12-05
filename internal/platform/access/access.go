@@ -30,8 +30,8 @@ const defaultLimit, maxLimit = 25, 100
 // Service implements the access operations of the contract.
 type Service struct {
 	Pool *pgxpool.Pool
-	// ShowExists reports whether a show exists. The catalog module supplies it in P1-03; until then it is
-	// nil and any show ID is accepted (grants hold no foreign key to a table this module may not read).
+	// ShowExists reports whether a show exists. The catalog module supplies it; when it is nil any show ID
+	// is accepted (grants hold no foreign key to a table this module may not read).
 	ShowExists func(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
@@ -221,6 +221,20 @@ func (s *Service) requireShow(ctx context.Context, id uuid.UUID) error {
 		return problem.Err(problem.NotFound("No such show."))
 	}
 	return nil
+}
+
+// GrantedShowIDs returns the shows a staff user holds a grant on. The catalog uses it to list only the
+// shows a non-admin may see.
+func (s *Service) GrantedShowIDs(ctx context.Context, staffUserID uuid.UUID) ([]uuid.UUID, error) {
+	grants, err := accessdb.New(db.Querier(ctx, s.Pool)).ListGrantsForUser(ctx, staffUserID)
+	if err != nil {
+		return nil, fmt.Errorf("list grants: %w", err)
+	}
+	ids := make([]uuid.UUID, 0, len(grants))
+	for _, g := range grants {
+		ids = append(ids, g.ShowID)
+	}
+	return ids, nil
 }
 
 func validRole(r relayapi.ShowRole) bool { return r.Valid() }
