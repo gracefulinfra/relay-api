@@ -60,6 +60,15 @@ var (
 	Forbidden = func() Problem {
 		return New(http.StatusForbidden, "forbidden", "Forbidden", "")
 	}
+	Conflict = func(detail string) Problem {
+		return New(http.StatusConflict, "conflict", "Conflict", detail)
+	}
+	PreconditionFailed = func() Problem {
+		return New(http.StatusPreconditionFailed, "precondition-failed", "Precondition failed", "If-Match does not match the current ETag. Re-read the resource and retry.")
+	}
+	PreconditionRequired = func() Problem {
+		return New(http.StatusPreconditionRequired, "precondition-required", "Precondition required", "This write needs an If-Match header carrying the ETag of the last read.")
+	}
 	Internal = func() Problem {
 		return New(http.StatusInternalServerError, "internal", "Internal error", "")
 	}

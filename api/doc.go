@@ -10,13 +10,17 @@
 // overrides operations as modules implement them.
 package api
 
-import "github.com/gracefulinfra/relay-api/internal/platform/access"
+import (
+	"github.com/gracefulinfra/relay-api/internal/catalog"
+	"github.com/gracefulinfra/relay-api/internal/platform/access"
+)
 
 //go:generate go run ./internal/genstubs unimplemented.gen.go
 
 // Server implements the contract. Operations move from Unimplemented to real module handlers slice by
-// slice, starting with P1-02.
+// slice, starting with P1-02 (access) and P1-03 (catalog).
 type Server struct {
 	Unimplemented
-	Access *access.Service
+	Access  *access.Service
+	Catalog *catalog.Service
 }

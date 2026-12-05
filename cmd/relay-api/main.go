@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/gracefulinfra/relay-api/api"
+	"github.com/gracefulinfra/relay-api/internal/catalog"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 	"github.com/gracefulinfra/relay-api/internal/platform/app"
 	"github.com/gracefulinfra/relay-api/internal/platform/health"
@@ -47,13 +48,18 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	authz := &staffauth.Authorizer{Policy: policy, Pool: a.Pool, Log: a.Logger}
+	acc := &access.Service{Pool: a.Pool}
+	cat := &catalog.Service{Pool: a.Pool, Grants: acc}
+	acc.ShowExists = cat.ShowExists
+	authz := &staffauth.Authorizer{Policy: policy, Pool: a.Pool, Log: a.Logger, Resolvers: map[string]staffauth.ShowResolver{
+		"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision,
+	}}
 
 	checks, err := a.ReadinessChecks()
 	if err != nil {
 		return err
 	}
-	handler := server.New(&api.Server{Access: &access.Service{Pool: a.Pool}}, server.Options{
+	handler := server.New(&api.Server{Access: acc, Catalog: cat}, server.Options{
 		Pool:          a.Pool,
 		Logger:        a.Logger,
 		Registerer:    a.Telemetry.Registry,
