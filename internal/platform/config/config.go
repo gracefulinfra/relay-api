@@ -45,6 +45,29 @@ type Config struct {
 	// OIDCAudience is the audience (the relay-api client) every staff token must carry.
 	OIDCAudience string `env:"RELAY_OIDC_AUDIENCE" envDefault:"relay-api" json:"oidcAudience"`
 
+	// S3Endpoint is the private media bucket's S3 API. relay-api serves uploads only when it is set.
+	S3Endpoint        string `env:"RELAY_S3_ENDPOINT" json:"s3Endpoint"`
+	S3Region          string `env:"RELAY_S3_REGION" envDefault:"us-east-1" json:"s3Region"`
+	S3Bucket          string `env:"RELAY_S3_BUCKET" envDefault:"relay-media" json:"s3Bucket"`
+	S3AccessKeyID     string `env:"RELAY_S3_ACCESS_KEY_ID" secret:"true" json:"s3AccessKeyId"`
+	S3SecretAccessKey string `env:"RELAY_S3_SECRET_ACCESS_KEY" secret:"true" json:"s3SecretAccessKey"`
+	S3PathStyle       bool   `env:"RELAY_S3_PATH_STYLE" envDefault:"true" json:"s3PathStyle"`
+	// S3ApplyLifecycle makes relay-api set the bucket lifecycle (abort incomplete multipart uploads after
+	// 7 days) at startup. It replaces the bucket's lifecycle configuration; leave it off when relay-infra owns it.
+	S3ApplyLifecycle bool `env:"RELAY_S3_APPLY_LIFECYCLE" json:"s3ApplyLifecycle"`
+
+	// PublicURL is the externally visible origin of the API; upload URLs are built from it.
+	PublicURL string `env:"RELAY_PUBLIC_URL" envDefault:"http://localhost:8080" json:"publicUrl"`
+	// MaxUploadBytes caps one upload's declared size. Finalization copies the object with one S3 call, so
+	// the ceiling is S3's 5 GiB single-copy limit.
+	MaxUploadBytes int64 `env:"RELAY_MAX_UPLOAD_BYTES" envDefault:"5368709120" json:"maxUploadBytes"`
+	// UploadTTL is how long an unfinished upload stays resumable.
+	UploadTTL time.Duration `env:"RELAY_UPLOAD_TTL" envDefault:"168h" json:"uploadTtl"`
+	// MaxOpenUploads caps one user's unfinished uploads.
+	MaxOpenUploads int `env:"RELAY_MAX_OPEN_UPLOADS" envDefault:"5" json:"maxOpenUploads"`
+	// MaxUploadChunkBytes caps the body of one tus PATCH.
+	MaxUploadChunkBytes int64 `env:"RELAY_MAX_UPLOAD_CHUNK_BYTES" envDefault:"134217728" json:"maxUploadChunkBytes"`
+
 	ShutdownTimeout time.Duration `env:"RELAY_SHUTDOWN_TIMEOUT" envDefault:"20s" json:"shutdownTimeout"`
 
 	// TracesExporter is "otlp" (OTEL_EXPORTER_OTLP_* configure the endpoint) or "none".
@@ -97,6 +120,18 @@ func (c Config) Validate() error {
 		if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 			errs = append(errs, fmt.Errorf("%s must be an http(s) URL without credentials", name))
 		}
+	}
+	if c.MaxUploadBytes < 1 || c.MaxUploadBytes > 5<<30 {
+		errs = append(errs, errors.New("RELAY_MAX_UPLOAD_BYTES must be between 1 and 5368709120 (5 GiB)"))
+	}
+	if c.UploadTTL < time.Hour {
+		errs = append(errs, errors.New("RELAY_UPLOAD_TTL must be at least 1h"))
+	}
+	if c.MaxOpenUploads < 1 {
+		errs = append(errs, errors.New("RELAY_MAX_OPEN_UPLOADS must be at least 1"))
+	}
+	if c.MaxUploadChunkBytes < 1<<20 {
+		errs = append(errs, errors.New("RELAY_MAX_UPLOAD_CHUNK_BYTES must be at least 1 MiB"))
 	}
 	if c.TracesExporter != "otlp" && c.TracesExporter != "none" {
 		errs = append(errs, errors.New(`OTEL_TRACES_EXPORTER must be "otlp" or "none"`))

@@ -26,6 +26,14 @@ compose)
   # shellcheck disable=SC1090
   RELAY_DB_PASSWORD="$(set -a; source "$env_file"; echo "$RELAY_DB_PASSWORD")"
   export RELAY_DATABASE_URL="postgres://relay:${RELAY_DB_PASSWORD}@127.0.0.1:15432/relay?sslmode=disable"
+  # Uploads (P1-04) use the dev stack's SeaweedFS with the `workflows` identity, which owns relay-media.
+  # shellcheck disable=SC1090
+  (set -a; source "$env_file"; set +a; echo "$S3_WORKFLOWS_ACCESS_KEY_ID") >/dev/null 2>&1 && {
+    export RELAY_S3_ENDPOINT="${RELAY_S3_ENDPOINT:-http://127.0.0.1:18333}"
+    RELAY_S3_ACCESS_KEY_ID="$(set -a; source "$env_file"; echo "$S3_WORKFLOWS_ACCESS_KEY_ID")"
+    RELAY_S3_SECRET_ACCESS_KEY="$(set -a; source "$env_file"; echo "$S3_WORKFLOWS_SECRET_ACCESS_KEY")"
+    export RELAY_S3_ACCESS_KEY_ID RELAY_S3_SECRET_ACCESS_KEY
+  }
   ;;
 k3d)
   command -v kubectl >/dev/null || die "kubectl is required for DEV_DB=k3d"
