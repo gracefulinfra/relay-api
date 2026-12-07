@@ -20,4 +20,4 @@ export RELAY_TEST_S3_BUCKET="${RELAY_TEST_S3_BUCKET:-relay-media}"
 export RELAY_TEST_S3_ACCESS_KEY_ID="$S3_WORKFLOWS_ACCESS_KEY_ID"
 export RELAY_TEST_S3_SECRET_ACCESS_KEY="$S3_WORKFLOWS_SECRET_ACCESS_KEY"
 export RELAY_TEST_UPLOAD_BYTES="${1:-${RELAY_TEST_UPLOAD_BYTES:-16777216}}"
-exec go test -count=1 -v -timeout 30m -run TestLargeUploadResumesOnS3 ./internal/platform/staffauth/
+exec go test -tags s3test -count=1 -v -timeout 30m -run TestLargeUploadResumesOnS3 ./internal/platform/staffauth/

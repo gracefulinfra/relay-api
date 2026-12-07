@@ -1,8 +1,10 @@
+//go:build s3test
+
 package staffauth_test
 
 // Opt-in: the same upload path against a real S3 API (the SeaweedFS of the Compose dev stack), with a
-// large file that is interrupted mid-chunk and resumed. It is skipped unless RELAY_TEST_S3_ENDPOINT is
-// set. `make test-upload-large` runs it with a 2 GiB file; `make test-upload-s3` with a small one.
+// large file that is interrupted mid-chunk and resumed. It is built only with the s3test tag, so a
+// plain `go test ./...` has no skipped test (CI fails on any skip). `make test-upload-large` runs it with a 2 GiB file; `make test-upload-s3` with a small one.
 //
 //	RELAY_TEST_S3_ENDPOINT, RELAY_TEST_S3_BUCKET, RELAY_TEST_S3_ACCESS_KEY_ID, RELAY_TEST_S3_SECRET_ACCESS_KEY
 //	RELAY_TEST_UPLOAD_BYTES (default 16 MiB)
