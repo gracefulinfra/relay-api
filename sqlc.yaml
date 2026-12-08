@@ -75,3 +75,19 @@ sql:
           - {db_type: "text", nullable: true, go_type: {type: "string", pointer: true}}
           - {db_type: "pg_catalog.int8", nullable: true, go_type: {type: "int64", pointer: true}}
           - {db_type: "pg_catalog.int4", nullable: true, go_type: {type: "int32", pointer: true}}
+  - engine: postgresql
+    schema: [db/migrations/00001_baseline.sql, db/migrations/00006_jobs.sql]
+    queries: db/queries/jobs.sql
+    gen:
+      go:
+        package: jobsdb
+        out: internal/platform/jobs/jobsdb
+        sql_package: pgx/v5
+        emit_interface: false
+        emit_empty_slices: true
+        overrides:
+          - {db_type: "timestamptz", go_type: "time.Time"}
+          - {db_type: "timestamptz", nullable: true, go_type: {import: "time", type: "Time", pointer: true}}
+          - {db_type: "uuid", go_type: "github.com/google/uuid.UUID"}
+          - {db_type: "uuid", nullable: true, go_type: "github.com/google/uuid.NullUUID"}
+          - {db_type: "text", nullable: true, go_type: {type: "string", pointer: true}}

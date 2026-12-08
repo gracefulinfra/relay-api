@@ -27,6 +27,7 @@ import (
 	"github.com/gracefulinfra/relay-api/internal/media/mediatest"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 	"github.com/gracefulinfra/relay-api/internal/platform/idempotency"
+	"github.com/gracefulinfra/relay-api/internal/platform/jobs"
 	"github.com/gracefulinfra/relay-api/internal/platform/server"
 	"github.com/gracefulinfra/relay-api/internal/platform/staffauth"
 	"github.com/gracefulinfra/relay-api/internal/platform/testdb"
@@ -143,6 +144,7 @@ type env struct {
 	fin     *media.Finalizer
 	store   mediatest.Dir
 	backend media.Backend
+	jobs    *jobs.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -178,11 +180,17 @@ func newEnvWith(t *testing.T, backend media.Backend, store mediatest.Dir, mcfg m
 	authz := &staffauth.Authorizer{Policy: policy, Pool: e.pool, Log: log, Resolvers: map[string]staffauth.ShowResolver{
 		"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision, "assetId": e.media.ShowForAsset,
 	}}
+	inserter, err := jobs.NewInsertClient(e.pool, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.jobs = &jobs.Service{Pool: e.pool, River: inserter, Log: log, Grants: acc, Kinds: media.JobKinds()}
+	authz.Resolvers["jobId"] = e.jobs.ShowForJob
 	uploads, err := media.NewUploads(e.media, backend, authz, e.fin.Kick, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h = server.New(&api.Server{Access: acc, Catalog: cat, Media: e.media}, server.Options{
+	e.h = server.New(&api.Server{Access: acc, Catalog: cat, Media: e.media, Jobs: e.jobs}, server.Options{
 		Mounts: map[string]http.Handler{media.UploadsPath: uploads},
 		Pool:   e.pool, Logger: log, Registerer: prometheus.NewRegistry(),
 		Authenticator: authn,

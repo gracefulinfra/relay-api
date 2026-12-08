@@ -26,6 +26,10 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		{"bad exporter", map[string]string{"RELAY_DATABASE_URL": dbURL, "OTEL_TRACES_EXPORTER": "zipkin"}, "OTEL_TRACES_EXPORTER"},
 		{"bad duration", map[string]string{"RELAY_DATABASE_URL": dbURL, "RELAY_SHUTDOWN_TIMEOUT": "soon"}, "RELAY_SHUTDOWN_TIMEOUT"},
 		{"too few conns", map[string]string{"RELAY_DATABASE_URL": dbURL, "RELAY_DB_MAX_CONNS": "1"}, "at least 2"},
+		{"short callback secret", map[string]string{"RELAY_DATABASE_URL": dbURL, "RELAY_CALLBACK_SECRET": "short"}, "at least 32"},
+		{"argo without callback", map[string]string{"RELAY_DATABASE_URL": dbURL, "RELAY_ARGO_NAMESPACE": "relay-media"}, "needs RELAY_CALLBACK_URL"},
+		{"argo configured", map[string]string{"RELAY_DATABASE_URL": dbURL, "RELAY_ARGO_NAMESPACE": "relay-media",
+			"RELAY_CALLBACK_URL": "http://relay-api.relay-app:8081", "RELAY_CALLBACK_SECRET": strings.Repeat("k", 32)}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

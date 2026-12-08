@@ -68,6 +68,20 @@ type Config struct {
 	// MaxUploadChunkBytes caps the body of one tus PATCH.
 	MaxUploadChunkBytes int64 `env:"RELAY_MAX_UPLOAD_CHUNK_BYTES" envDefault:"134217728" json:"maxUploadChunkBytes"`
 
+	// The job system (P1-05). ArgoNamespace turns dispatching on in relay-worker; without it, upload events
+	// wait in the outbox.
+	ArgoNamespace string `env:"RELAY_ARGO_NAMESPACE" json:"argoNamespace"`
+	ArgoAPIURL    string `env:"RELAY_ARGO_API_URL" envDefault:"https://kubernetes.default.svc" json:"argoApiUrl"`
+	ArgoTokenFile string `env:"RELAY_ARGO_TOKEN_FILE" envDefault:"/var/run/secrets/kubernetes.io/serviceaccount/token" json:"argoTokenFile"`
+	ArgoCAFile    string `env:"RELAY_ARGO_CA_FILE" envDefault:"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" json:"argoCaFile"`
+	// CallbackURL is the base URL workflows use to reach relay-api's internal listener.
+	CallbackURL string `env:"RELAY_CALLBACK_URL" json:"callbackUrl"`
+	// CallbackSecret signs the per-attempt callback keys; relay-api and relay-worker share it.
+	CallbackSecret string        `env:"RELAY_CALLBACK_SECRET" secret:"true" json:"callbackSecret"`
+	CallbackTTL    time.Duration `env:"RELAY_CALLBACK_TTL" envDefault:"24h" json:"callbackTtl"`
+	// InternalAddr serves the callback endpoint when CallbackSecret is set. Never route it publicly.
+	InternalAddr string `env:"RELAY_INTERNAL_ADDR" envDefault:":8081" json:"internalAddr"`
+
 	ShutdownTimeout time.Duration `env:"RELAY_SHUTDOWN_TIMEOUT" envDefault:"20s" json:"shutdownTimeout"`
 
 	// TracesExporter is "otlp" (OTEL_EXPORTER_OTLP_* configure the endpoint) or "none".
@@ -132,6 +146,18 @@ func (c Config) Validate() error {
 	}
 	if c.MaxUploadChunkBytes < 1<<20 {
 		errs = append(errs, errors.New("RELAY_MAX_UPLOAD_CHUNK_BYTES must be at least 1 MiB"))
+	}
+	if c.CallbackSecret != "" && len(c.CallbackSecret) < 32 {
+		errs = append(errs, errors.New("RELAY_CALLBACK_SECRET must be at least 32 characters"))
+	}
+	if c.CallbackTTL < time.Minute {
+		errs = append(errs, errors.New("RELAY_CALLBACK_TTL must be at least 1m"))
+	}
+	if c.ArgoNamespace != "" {
+		u, err := url.Parse(c.CallbackURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || c.CallbackSecret == "" {
+			errs = append(errs, errors.New("RELAY_ARGO_NAMESPACE needs RELAY_CALLBACK_URL (http or https) and RELAY_CALLBACK_SECRET"))
+		}
 	}
 	if c.TracesExporter != "otlp" && c.TracesExporter != "none" {
 		errs = append(errs, errors.New(`OTEL_TRACES_EXPORTER must be "otlp" or "none"`))

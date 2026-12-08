@@ -1,9 +1,6 @@
-// Package jobs configures River, the durable job queue in the same PostgreSQL database (decision A7).
-// Tables live in the `river` schema (migration 00002). relay-worker runs the client; P1-05 adds the
-// job kinds and the Argo Workflows bridge, and gives relay-api an insert-only client for
-// transactional enqueue.
-//
-// P1-01 registers one maintenance job, IdempotencyCleanup, which enforces the Idempotency-Key TTL.
+// Package jobs is Relay's job system (decision A7). platform.jobs is the durable record of a unit of work,
+// River (in the same PostgreSQL, schema `river`) dispatches it, and Argo Workflows runs it as restartable
+// containers. See docs/jobs.md.
 package jobs
 
 import (
@@ -32,6 +29,8 @@ type Options struct {
 	Registerer prometheus.Registerer
 	// MaxWorkers bounds concurrent jobs in the default queue. The laptop profile keeps it small.
 	MaxWorkers int
+	// Jobs, when set, adds the dispatcher, verifier and reconciler. NewClient sets Jobs.River.
+	Jobs *Service
 }
 
 // NewClient returns a River client that works jobs. Call Start to begin.
@@ -47,20 +46,52 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 		return nil, fmt.Errorf("jobs: register worker: %w", err)
 	}
 
+	periodic := []*river.PeriodicJob{
+		river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return IdempotencyCleanupArgs{}, nil },
+			&river.PeriodicJobOpts{ID: "idempotency-cleanup", RunOnStart: true}),
+	}
+	if o.Jobs != nil {
+		for _, add := range []func() error{
+			func() error { return river.AddWorkerSafely(workers, &DispatchWorker{Svc: o.Jobs}) },
+			func() error { return river.AddWorkerSafely(workers, &VerifyWorker{Svc: o.Jobs}) },
+			func() error { return river.AddWorkerSafely(workers, &ReconcileWorker{Svc: o.Jobs}) },
+		} {
+			if err := add(); err != nil {
+				return nil, fmt.Errorf("jobs: register worker: %w", err)
+			}
+		}
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(reconcileEvery),
+			func() (river.JobArgs, *river.InsertOpts) { return ReconcileArgs{}, nil },
+			&river.PeriodicJobOpts{ID: "job-reconcile", RunOnStart: true}))
+	}
+
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:     Schema,
-		Logger:     o.Logger,
-		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.MaxWorkers}},
-		Workers:    workers,
-		Middleware: []rivertype.Middleware{otelriver.NewMiddleware(nil)},
-		PeriodicJobs: []*river.PeriodicJob{
-			river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return IdempotencyCleanupArgs{}, nil },
-				&river.PeriodicJobOpts{ID: "idempotency-cleanup", RunOnStart: true}),
-		},
+		Schema: Schema,
+		// A worker killed mid-job leaves it "running"; give it back after this long. Verification declares
+		// its own longer timeout, which River respects.
+		RescueStuckJobsAfter: 5 * time.Minute,
+		Logger:               o.Logger,
+		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.MaxWorkers}},
+		Workers:              workers,
+		Middleware:           []rivertype.Middleware{otelriver.NewMiddleware(nil)},
+		PeriodicJobs:         periodic,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("jobs: river client: %w", err)
+	}
+	if o.Jobs != nil {
+		o.Jobs.River = client
+	}
+	return client, nil
+}
+
+// NewInsertClient returns a client that only enqueues (relay-api), so a job and its River entry commit
+// together.
+func NewInsertClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
+	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: Schema, Logger: logger})
+	if err != nil {
+		return nil, fmt.Errorf("jobs: river insert client: %w", err)
 	}
 	return client, nil
 }
