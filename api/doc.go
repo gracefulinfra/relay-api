@@ -12,6 +12,7 @@ package api
 
 import (
 	"github.com/gracefulinfra/relay-api/internal/catalog"
+	"github.com/gracefulinfra/relay-api/internal/media"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 )
 
@@ -23,4 +24,6 @@ type Server struct {
 	Unimplemented
 	Access  *access.Service
 	Catalog *catalog.Service
+	// Media is nil when object storage is not configured.
+	Media *media.Service
 }

@@ -23,6 +23,8 @@ import (
 
 	"github.com/gracefulinfra/relay-api/api"
 	"github.com/gracefulinfra/relay-api/internal/catalog"
+	"github.com/gracefulinfra/relay-api/internal/media"
+	"github.com/gracefulinfra/relay-api/internal/media/mediatest"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 	"github.com/gracefulinfra/relay-api/internal/platform/idempotency"
 	"github.com/gracefulinfra/relay-api/internal/platform/server"
@@ -136,9 +138,24 @@ type env struct {
 	h    http.Handler
 	logs *bytes.Buffer
 	cat  *catalog.Service
+
+	media   *media.Service
+	fin     *media.Finalizer
+	store   mediatest.Dir
+	backend media.Backend
 }
 
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	backend, store := mediatest.NewBackend(t)
+	return newEnvWith(t, backend, store, media.Config{
+		MaxUploadBytes: 1 << 20, UploadTTL: time.Hour, MaxOpenUploads: 2, MaxChunkBytes: 1 << 16, PublicURL: "https://api.test",
+	})
+}
+
+// newEnvWith builds the stack over a given media backend and policy. store is only meaningful for the
+// directory backend.
+func newEnvWith(t *testing.T, backend media.Backend, store mediatest.Dir, mcfg media.Config) *env {
 	t.Helper()
 	e := &env{t: t, idp: newIDP(t), pool: testdb.New(t), logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -154,13 +171,23 @@ func newEnv(t *testing.T) *env {
 	cat := &catalog.Service{Pool: e.pool, Grants: acc}
 	acc.ShowExists = cat.ShowExists
 	e.cat = cat
-	e.h = server.New(&api.Server{Access: acc, Catalog: cat}, server.Options{
-		Pool: e.pool, Logger: log, Registerer: prometheus.NewRegistry(),
+	e.store = store
+	e.backend = backend
+	e.media = &media.Service{Pool: e.pool, Episodes: cat, Config: mcfg}
+	e.fin = media.NewFinalizer(e.media, backend, log)
+	authz := &staffauth.Authorizer{Policy: policy, Pool: e.pool, Log: log, Resolvers: map[string]staffauth.ShowResolver{
+		"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision, "assetId": e.media.ShowForAsset,
+	}}
+	uploads, err := media.NewUploads(e.media, backend, authz, e.fin.Kick, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = server.New(&api.Server{Access: acc, Catalog: cat, Media: e.media}, server.Options{
+		Mounts: map[string]http.Handler{media.UploadsPath: uploads},
+		Pool:   e.pool, Logger: log, Registerer: prometheus.NewRegistry(),
 		Authenticator: authn,
-		Authorizer: &staffauth.Authorizer{Policy: policy, Pool: e.pool, Log: log, Resolvers: map[string]staffauth.ShowResolver{
-			"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision,
-		}},
-		Idempotency: idempotency.Options{TTL: time.Hour, LockTimeout: time.Second, MaxBody: 1 << 20, Logger: log},
+		Authorizer:    authz,
+		Idempotency:   idempotency.Options{TTL: time.Hour, LockTimeout: time.Second, MaxBody: 1 << 20, Logger: log},
 	})
 	return e
 }

@@ -85,6 +85,33 @@ func (z *Authorizer) Authorize(ctx context.Context, actor auth.Actor, r *http.Re
 	return ok && byShow[show] >= tier
 }
 
+// HasTier reports whether actor holds at least tier on show: network admins always do, everyone else needs
+// a grant, read from the database now. Handlers that cannot go through the route policy (the tus upload
+// handler, which is not an OpenAPI operation) use it to authorize against the stored show.
+func (z *Authorizer) HasTier(ctx context.Context, actor auth.Actor, show uuid.UUID, tier Tier) bool {
+	if !actor.Enabled || actor.Anonymous {
+		return false
+	}
+	if actor.NetworkAdmin {
+		return true
+	}
+	uid, err := uuid.Parse(actor.ID)
+	if err != nil {
+		return false
+	}
+	grants, err := accessdb.New(z.Pool).ListGrantsForUser(ctx, uid)
+	if err != nil {
+		z.Log.ErrorContext(ctx, "load grants", slog.Any("error", err))
+		return false // fail closed
+	}
+	for _, g := range grants {
+		if g.ShowID == show && roleRank(relayapi.ShowRole(g.Role)) >= tier {
+			return true
+		}
+	}
+	return false
+}
+
 // showFor resolves the show an operation is about from its first path parameter.
 func (z *Authorizer) showFor(ctx context.Context, r *http.Request, params []string) (uuid.UUID, bool) {
 	name := params[0]
@@ -106,4 +133,10 @@ func (z *Authorizer) showFor(ctx context.Context, r *http.Request, params []stri
 		return uuid.Nil, false
 	}
 	return show, found
+}
+
+// CanUpload reports whether actor may upload media to show: producer or above on that show, or a network
+// admin. The tus upload handler asks it on every request.
+func (z *Authorizer) CanUpload(ctx context.Context, actor auth.Actor, show uuid.UUID) bool {
+	return z.HasTier(ctx, actor, show, Producer)
 }

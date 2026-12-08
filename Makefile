@@ -9,7 +9,7 @@ GOLANGCI_LINT_VERSION ?= 2.14.0
 # sqlc runs from its image so its cgo parser stays out of go.mod. Keep in step with relay-contracts docs/version-matrix.md.
 SQLC_IMAGE ?= docker.io/sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537
 
-.PHONY: help dev dev-worker migrate test test-unit lint vuln generate check-generated build image
+.PHONY: help dev dev-worker migrate test test-unit test-upload-s3 test-upload-large lint vuln generate check-generated build image
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -29,6 +29,12 @@ test: ## Unit and integration tests with the race detector (integration tests ne
 test-unit: ## Unit tests only (no Docker)
 	go test -race -count=1 -short ./...
 
+test-upload-s3: ## Upload test against the dev stack's S3 (SeaweedFS), 16 MiB, interrupted and resumed
+	scripts/test-upload-s3.sh
+
+test-upload-large: ## The 2 GiB interrupted-and-resumed upload against the dev stack's S3 (about 2 minutes, needs ~6 GiB free)
+	scripts/test-upload-s3.sh 2147483648
+
 lint: ## golangci-lint (version-checked) and go vet
 	@golangci-lint version 2>/dev/null | grep -q "version $(GOLANGCI_LINT_VERSION)" || { \
 	  echo "golangci-lint $(GOLANGCI_LINT_VERSION) is required (found: $$(golangci-lint version 2>/dev/null || echo none))."; \
@@ -43,7 +49,7 @@ generate: ## sqlc queries and the 501 stubs for the pinned contract
 	go generate ./api/...
 
 check-generated: generate ## Fail if generated code differs from what is committed
-	@git diff --exit-code -- internal/platform/idempotency/idempotencydb internal/catalog/catalogdb internal/platform/access/accessdb internal/platform/audit/auditdb api/unimplemented.gen.go || { \
+	@git diff --exit-code -- internal/platform/idempotency/idempotencydb internal/catalog/catalogdb internal/media/mediadb internal/platform/access/accessdb internal/platform/audit/auditdb api/unimplemented.gen.go || { \
 	  echo "Generated code is stale: run make generate and commit the result."; exit 1; }
 
 build: ## Build relay-api, relay-worker, and relay-migrate into bin/

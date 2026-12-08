@@ -41,6 +41,9 @@ type Options struct {
 	Idempotency   idempotency.Options
 	CORSOrigins   []string
 	MaxBody       int64
+	// Mounts are handlers outside the OpenAPI contract (the tus upload endpoint), keyed by ServeMux
+	// pattern. They sit behind authentication and CORS like every route, but authorize themselves.
+	Mounts map[string]http.Handler
 }
 
 // New returns the API handler for impl.
@@ -49,6 +52,10 @@ func New(impl relayapi.StrictServerInterface, o Options) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, problem.NotFound("No operation matches this method and path."))
 	})
+
+	for pattern, h := range o.Mounts {
+		mux.Handle(pattern, h)
+	}
 
 	strict := relayapi.NewStrictHandlerWithOptions(impl, nil, relayapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {

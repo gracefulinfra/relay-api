@@ -7,12 +7,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/gracefulinfra/relay-api/api"
 	"github.com/gracefulinfra/relay-api/internal/catalog"
+	"github.com/gracefulinfra/relay-api/internal/media"
 	"github.com/gracefulinfra/relay-api/internal/platform/access"
 	"github.com/gracefulinfra/relay-api/internal/platform/app"
 	"github.com/gracefulinfra/relay-api/internal/platform/health"
@@ -51,15 +53,45 @@ func run(ctx context.Context, args []string) error {
 	acc := &access.Service{Pool: a.Pool}
 	cat := &catalog.Service{Pool: a.Pool, Grants: acc}
 	acc.ShowExists = cat.ShowExists
-	authz := &staffauth.Authorizer{Policy: policy, Pool: a.Pool, Log: a.Logger, Resolvers: map[string]staffauth.ShowResolver{
+	resolvers := map[string]staffauth.ShowResolver{
 		"seasonId": cat.ShowForSeason, "episodeId": cat.ShowForEpisode, "revisionId": cat.ShowForRevision,
-	}}
+	}
+	authz := &staffauth.Authorizer{Policy: policy, Pool: a.Pool, Log: a.Logger, Resolvers: resolvers}
+
+	// Uploads (P1-04) need object storage. Without RELAY_S3_ENDPOINT the upload operations answer 501.
+	var med *media.Service
+	var finalizer *media.Finalizer
+	mounts := map[string]http.Handler{}
+	if c.S3Endpoint != "" {
+		client, err := media.NewS3Client(ctx, media.S3Config{Endpoint: c.S3Endpoint, Region: c.S3Region, Bucket: c.S3Bucket,
+			AccessKeyID: c.S3AccessKeyID, SecretKey: c.S3SecretAccessKey, UsePathStyle: c.S3PathStyle})
+		if err != nil {
+			return err
+		}
+		backend := media.NewS3Backend(client, c.S3Bucket)
+		med = &media.Service{Pool: a.Pool, Episodes: cat, Config: media.Config{
+			MaxUploadBytes: c.MaxUploadBytes, UploadTTL: c.UploadTTL, MaxOpenUploads: c.MaxOpenUploads,
+			MaxChunkBytes: c.MaxUploadChunkBytes, PublicURL: c.PublicURL,
+		}}
+		resolvers["assetId"] = med.ShowForAsset
+		finalizer = media.NewFinalizer(med, backend, a.Logger)
+		uploads, err := media.NewUploads(med, backend, authz, finalizer.Kick, a.Logger)
+		if err != nil {
+			return err
+		}
+		mounts[media.UploadsPath] = uploads
+		if c.S3ApplyLifecycle {
+			if err := media.ApplyLifecycle(ctx, client, c.S3Bucket, 7); err != nil {
+				return fmt.Errorf("apply bucket lifecycle: %w", err)
+			}
+		}
+	}
 
 	checks, err := a.ReadinessChecks()
 	if err != nil {
 		return err
 	}
-	handler := server.New(&api.Server{Access: acc, Catalog: cat}, server.Options{
+	handler := server.New(&api.Server{Access: acc, Catalog: cat, Media: med}, server.Options{
 		Pool:          a.Pool,
 		Logger:        a.Logger,
 		Registerer:    a.Telemetry.Registry,
@@ -69,9 +101,13 @@ func run(ctx context.Context, args []string) error {
 			TTL: c.IdempotencyTTL, LockTimeout: c.IdempotencyLockTimeout, MaxBody: c.MaxRequestBody, Logger: a.Logger,
 		},
 		CORSOrigins: c.CORSAllowedOrigins,
+		Mounts:      mounts,
 	})
 
 	g, ctx := errgroup.WithContext(ctx)
+	if finalizer != nil {
+		g.Go(func() error { return finalizer.Run(ctx) })
+	}
 	g.Go(func() error {
 		return app.Serve(ctx, app.Server(c.HTTPAddr, handler, a.Logger), c.ShutdownTimeout)
 	})
