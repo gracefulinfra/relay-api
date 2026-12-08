@@ -278,7 +278,7 @@ func (q *Queries) GetSeason(ctx context.Context, id uuid.UUID) (CatalogSeason, e
 }
 
 const getShow = `-- name: GetShow :one
-SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at FROM catalog.shows WHERE id = $1
+SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at, loudness_normalization, aac_rendition FROM catalog.shows WHERE id = $1
 `
 
 func (q *Queries) GetShow(ctx context.Context, id uuid.UUID) (CatalogShow, error) {
@@ -305,12 +305,14 @@ func (q *Queries) GetShow(ctx context.Context, id uuid.UUID) (CatalogShow, error
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LoudnessNormalization,
+		&i.AacRendition,
 	)
 	return i, err
 }
 
 const getShowBySlug = `-- name: GetShowBySlug :one
-SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at FROM catalog.shows WHERE slug = $1
+SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at, loudness_normalization, aac_rendition FROM catalog.shows WHERE slug = $1
 `
 
 func (q *Queries) GetShowBySlug(ctx context.Context, slug string) (CatalogShow, error) {
@@ -337,6 +339,8 @@ func (q *Queries) GetShowBySlug(ctx context.Context, slug string) (CatalogShow, 
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LoudnessNormalization,
+		&i.AacRendition,
 	)
 	return i, err
 }
@@ -573,7 +577,7 @@ func (q *Queries) InsertSeason(ctx context.Context, arg InsertSeasonParams) (Cat
 const insertShow = `-- name: InsertShow :one
 INSERT INTO catalog.shows (network_id, slug, podcast_guid, title, author, description, language, explicit, categories, feed_url, copyright)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at
+RETURNING id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at, loudness_normalization, aac_rendition
 `
 
 type InsertShowParams struct {
@@ -626,6 +630,8 @@ func (q *Queries) InsertShow(ctx context.Context, arg InsertShowParams) (Catalog
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LoudnessNormalization,
+		&i.AacRendition,
 	)
 	return i, err
 }
@@ -979,7 +985,7 @@ func (q *Queries) ListSeasons(ctx context.Context, arg ListSeasonsParams) ([]Cat
 }
 
 const listShows = `-- name: ListShows :many
-SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at FROM catalog.shows
+SELECT id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at, loudness_normalization, aac_rendition FROM catalog.shows
 WHERE ($1::uuid IS NULL OR id > $1::uuid)
   AND ($2::text IS NULL OR status = $2::text)
   AND (NOT $3::bool OR id = ANY($4::uuid[]))
@@ -1031,6 +1037,8 @@ func (q *Queries) ListShows(ctx context.Context, arg ListShowsParams) ([]Catalog
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LoudnessNormalization,
+			&i.AacRendition,
 		); err != nil {
 			return nil, err
 		}
@@ -1332,9 +1340,10 @@ SET slug = $1, title = $2, author = $3, description = $4,
     language = $5, explicit = $6, categories = $7,
     status = $8, artwork_asset_id = $9, copyright = $10,
     require_separate_approver = $11, transcription_auto_start = $12,
+    loudness_normalization = $13, aac_rendition = $14,
     version = version + 1, updated_at = now()
-WHERE id = $13 AND version = $14
-RETURNING id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at
+WHERE id = $15 AND version = $16
+RETURNING id, network_id, slug, podcast_guid, title, author, description, language, explicit, categories, status, feed_url, new_feed_url, artwork_asset_id, copyright, require_separate_approver, transcription_auto_start, version, created_at, updated_at, loudness_normalization, aac_rendition
 `
 
 type UpdateShowParams struct {
@@ -1350,6 +1359,8 @@ type UpdateShowParams struct {
 	Copyright               pgtype.Text
 	RequireSeparateApprover bool
 	TranscriptionAutoStart  bool
+	LoudnessNormalization   bool
+	AacRendition            bool
 	ID                      uuid.UUID
 	ExpectedVersion         int64
 }
@@ -1368,6 +1379,8 @@ func (q *Queries) UpdateShow(ctx context.Context, arg UpdateShowParams) (Catalog
 		arg.Copyright,
 		arg.RequireSeparateApprover,
 		arg.TranscriptionAutoStart,
+		arg.LoudnessNormalization,
+		arg.AacRendition,
 		arg.ID,
 		arg.ExpectedVersion,
 	)
@@ -1393,6 +1406,8 @@ func (q *Queries) UpdateShow(ctx context.Context, arg UpdateShowParams) (Catalog
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LoudnessNormalization,
+		&i.AacRendition,
 	)
 	return i, err
 }

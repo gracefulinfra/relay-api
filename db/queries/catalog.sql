@@ -31,6 +31,7 @@ SET slug = sqlc.arg(slug), title = sqlc.arg(title), author = sqlc.arg(author), d
     language = sqlc.arg(language), explicit = sqlc.arg(explicit), categories = sqlc.arg(categories),
     status = sqlc.arg(status), artwork_asset_id = sqlc.arg(artwork_asset_id), copyright = sqlc.arg(copyright),
     require_separate_approver = sqlc.arg(require_separate_approver), transcription_auto_start = sqlc.arg(transcription_auto_start),
+    loudness_normalization = sqlc.arg(loudness_normalization), aac_rendition = sqlc.arg(aac_rendition),
     version = version + 1, updated_at = now()
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version)
 RETURNING *;

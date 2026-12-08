@@ -36,6 +36,7 @@ func toShow(s catalogdb.CatalogShow) relayapi.Show {
 		Description: s.Description, Language: s.Language, Explicit: s.Explicit, Categories: cats, Status: relayapi.ShowStatus(s.Status),
 		FeedUrl: s.FeedUrl, NewFeedUrl: nullableText(s.NewFeedUrl), ArtworkAssetId: nullableUUID(s.ArtworkAssetID), Copyright: nullableText(s.Copyright),
 		RequireSeparateApprover: s.RequireSeparateApprover, TranscriptionAutoStart: s.TranscriptionAutoStart,
+		LoudnessNormalization: s.LoudnessNormalization, AacRendition: s.AacRendition,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
 }
@@ -236,11 +237,18 @@ func (s *Service) updateShow(ctx context.Context, req relayapi.UpdateShowRequest
 	if b.TranscriptionAutoStart != nil {
 		n.TranscriptionAutoStart = *b.TranscriptionAutoStart
 	}
+	if b.LoudnessNormalization != nil {
+		n.LoudnessNormalization = *b.LoudnessNormalization
+	}
+	if b.AacRendition != nil {
+		n.AacRendition = *b.AacRendition
+	}
 
 	upd, err := q.UpdateShow(ctx, catalogdb.UpdateShowParams{
 		ID: cur.ID, ExpectedVersion: want, Slug: n.Slug, Title: n.Title, Author: n.Author, Description: n.Description,
 		Language: n.Language, Explicit: n.Explicit, Categories: n.Categories, Status: n.Status, ArtworkAssetID: n.ArtworkAssetID,
 		Copyright: n.Copyright, RequireSeparateApprover: n.RequireSeparateApprover, TranscriptionAutoStart: n.TranscriptionAutoStart,
+		LoudnessNormalization: n.LoudnessNormalization, AacRendition: n.AacRendition,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, problem.Err(problem.PreconditionFailed())
@@ -254,6 +262,8 @@ func (s *Service) updateShow(ctx context.Context, req relayapi.UpdateShowRequest
 	diff(before, after, "status", cur.Status, upd.Status)
 	diff(before, after, "requireSeparateApprover", cur.RequireSeparateApprover, upd.RequireSeparateApprover)
 	diff(before, after, "transcriptionAutoStart", cur.TranscriptionAutoStart, upd.TranscriptionAutoStart)
+	diff(before, after, "loudnessNormalization", cur.LoudnessNormalization, upd.LoudnessNormalization)
+	diff(before, after, "aacRendition", cur.AacRendition, upd.AacRendition)
 	if err := s.audit(ctx, dbq, "show.update", "show", upd.ID, before, after); err != nil {
 		return nil, err
 	}

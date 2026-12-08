@@ -245,13 +245,14 @@ func (f *Finalizer) finalizeOnce(ctx context.Context, row mediadb.MediaUpload) e
 	}
 	src := f.Backend.IncomingKey(*row.StoreID)
 
-	sum, size, head, err := f.digest(ctx, src, asset.DeclaredBytes)
+	declared := *asset.DeclaredBytes // uploads always declare a size (a table constraint)
+	sum, size, head, err := f.digest(ctx, src, declared)
 	if err != nil {
 		return err
 	}
-	if size != asset.DeclaredBytes {
+	if size != declared {
 		return &rejection{status: http.StatusBadRequest, slug: "upload-size-mismatch", title: "Upload size mismatch", bytes: size, sha256: sum,
-			detail: fmt.Sprintf("%d bytes were declared and the stored file has %d.", asset.DeclaredBytes, size)}
+			detail: fmt.Sprintf("%d bytes were declared and the stored file has %d.", declared, size)}
 	}
 	if !sniffOK(asset.Role, head) {
 		return &rejection{status: http.StatusUnsupportedMediaType, slug: "unsupported-media-type", title: "Unsupported media type", bytes: size, sha256: sum,

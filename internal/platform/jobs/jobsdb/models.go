@@ -43,4 +43,5 @@ type PlatformJob struct {
 	StartedAt    *time.Time
 	FinishedAt   *time.Time
 	UpdatedAt    time.Time
+	Detail       []byte
 }

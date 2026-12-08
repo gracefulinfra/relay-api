@@ -16,15 +16,6 @@ import (
 	"github.com/gracefulinfra/relay-api/internal/platform/jobs"
 )
 
-// ProbeTemplate is the WorkflowTemplate (relay-infra) that probes an uploaded file.
-const ProbeTemplate = "relay-probe"
-
-// JobKinds are the job kinds media owns. relay-api and relay-worker register the same set, because either
-// may finish a job. P1-06 adds what a successful probe records (M6, M7).
-func JobKinds() map[string]jobs.Kind {
-	return map[string]jobs.Kind{"probe": {Name: "probe", Template: ProbeTemplate}}
-}
-
 const outboxBatch = 50
 
 type uploadedEvent struct {
@@ -106,13 +97,16 @@ func (o *Outbox) probe(ctx context.Context, tx pgx.Tx, payload []byte) error {
 	if err := json.Unmarshal(payload, &e); err != nil {
 		return fmt.Errorf("payload: %w", err)
 	}
+	if e.Role != "master" {
+		return nil // only audio masters go through the pipeline
+	}
 	if _, err := mediadb.New(tx).SetAssetProbing(ctx, e.AssetID); errors.Is(err, pgx.ErrNoRows) {
 		return nil // no longer `uploaded`: nothing to probe
 	} else if err != nil {
 		return err
 	}
 	_, err := o.Jobs.Enqueue(ctx, tx, jobs.Request{
-		Kind: "probe", ShowID: e.ShowID, SubjectType: "asset", SubjectID: e.AssetID, InputHash: e.SHA256,
+		Kind: KindProbe, ShowID: e.ShowID, SubjectType: "asset", SubjectID: e.AssetID, InputHash: e.SHA256,
 		Spec: jobs.Spec{Parameters: map[string]string{
 			"input_key": e.StorageKey, "input_sha256": e.SHA256, "input_bytes": strconv.FormatInt(e.Bytes, 10), "role": e.Role,
 		}},

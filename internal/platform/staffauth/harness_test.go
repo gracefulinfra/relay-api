@@ -184,7 +184,7 @@ func newEnvWith(t *testing.T, backend media.Backend, store mediatest.Dir, mcfg m
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.jobs = &jobs.Service{Pool: e.pool, River: inserter, Log: log, Grants: acc, Kinds: media.JobKinds()}
+	e.jobs = &jobs.Service{Pool: e.pool, River: inserter, Log: log, Grants: acc, Kinds: media.JobKinds(cat.AudioSettings)}
 	authz.Resolvers["jobId"] = e.jobs.ShowForJob
 	uploads, err := media.NewUploads(e.media, backend, authz, e.fin.Kick, log)
 	if err != nil {

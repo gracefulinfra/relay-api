@@ -23,7 +23,6 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/gracefulinfra/relay-api/internal/platform/db"
 	"github.com/gracefulinfra/relay-api/internal/platform/jobs"
 	"github.com/gracefulinfra/relay-api/internal/platform/jobs/jobsdb"
 	"github.com/gracefulinfra/relay-api/internal/platform/jobs/jobstest"
@@ -59,7 +58,10 @@ func newSystem(t *testing.T) *system {
 		t.Fatal(err)
 	}
 	s := &system{t: t, argo: jobstest.NewArgo(), objects: objects{}}
-	count := func(context.Context, db.Queryer, jobs.Job, []jobs.Artifact) error { s.registered++; return nil }
+	count := func(context.Context, *jobs.Service, pgx.Tx, jobs.Job, []jobs.Artifact, json.RawMessage) error {
+		s.registered++
+		return nil
+	}
 	s.svc = &jobs.Service{
 		Pool: pool, River: client, Log: log, Metrics: jobs.NewMetrics(prometheus.NewRegistry()),
 		Kinds: map[string]jobs.Kind{

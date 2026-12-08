@@ -54,6 +54,9 @@ type callbackBody struct {
 	Status  string     `json:"status"` // succeeded | failed
 	Outputs []Artifact `json:"outputs"`
 	Message string     `json:"message"`
+	// Result is optional facts about the run; InvalidMedia marks a failure no retry can fix.
+	Result       json.RawMessage `json:"result"`
+	InvalidMedia bool            `json:"invalidMedia"`
 }
 
 const maxCallbackBody = 1 << 20
@@ -88,7 +91,8 @@ func (s *Service) Callback() http.Handler {
 			return
 		}
 		applied, err := s.Complete(r.Context(), id, Report{Attempt: body.Attempt, Succeeded: body.Status == StateSucceeded,
-			Outputs: body.Outputs, Message: body.Message})
+			Outputs: body.Outputs, Message: body.Message,
+			Result: body.Result, InvalidMedia: body.InvalidMedia})
 		switch {
 		case errors.Is(err, ErrNoJob):
 			problem.Write(w, r, problem.NotFound("No such job."))

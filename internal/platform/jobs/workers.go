@@ -75,7 +75,14 @@ func (w *DispatchWorker) Work(ctx context.Context, rj *river.Job[DispatchArgs]) 
 		}
 		return err
 	}
-	if _, err := q.MarkSubmitted(ctx, jobsdb.MarkSubmittedParams{ID: job.ID, Attempt: job.Attempt, WorkflowName: &name}); err != nil {
+	err = w.Svc.inTx(ctx, func(tx pgx.Tx) error {
+		n, err := jobsdb.New(tx).MarkSubmitted(ctx, jobsdb.MarkSubmittedParams{ID: job.ID, Attempt: job.Attempt, WorkflowName: &name})
+		if k := w.Svc.Kinds[job.Kind]; err == nil && n == 1 && k.OnStarted != nil {
+			err = k.OnStarted(ctx, tx, job)
+		}
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("mark submitted: %w", err)
 	}
 	return nil
@@ -184,7 +191,7 @@ func (w *VerifyWorker) Work(ctx context.Context, rj *river.Job[VerifyArgs]) erro
 		if cur.Attempt != job.Attempt || cur.State != StateRunning {
 			return nil
 		}
-		finished, err = w.Svc.succeed(ctx, tx, cur, outputs, nil)
+		finished, err = w.Svc.succeed(ctx, tx, cur, outputs, cur.Detail, nil)
 		return err
 	})
 	if err != nil {
@@ -307,6 +314,12 @@ func (s *Service) reconcile(ctx context.Context, job Job) error {
 		report.Message = wf.Message
 	case wf.Phase == "Succeeded":
 		report.Succeeded = true
+		if res := wf.Outputs[ResultOutput]; res != "" {
+			report.Result = json.RawMessage(res)
+			if !json.Valid(report.Result) {
+				report.Succeeded, report.Message, report.Result = false, "The workflow's result is not valid JSON.", nil
+			}
+		}
 		if inv := wf.Outputs[InventoryOutput]; inv != "" {
 			if err := json.Unmarshal([]byte(inv), &report.Outputs); err != nil {
 				report.Succeeded, report.Message = false, "The workflow's output inventory is not valid JSON."

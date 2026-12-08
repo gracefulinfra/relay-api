@@ -38,7 +38,7 @@ keeps the job ID and adds an attempt. Reports for earlier attempts are refused.
 | `outputs` | JSON array of `{name, key}` the workflow must write. |
 | `callback_url` | Where to POST the result. |
 | `callback_key`, `callback_expires` | This attempt's signing key and its expiry (Unix seconds). |
-| other | Kind-specific; `probe` gets `input_key`, `input_sha256`, `input_bytes`, `role`. |
+| other | Kind-specific; `probe` gets `input_key`, `input_sha256`, `input_bytes`, `role`; `encode_audio` gets `input_key`, `input_sha256`, `input_bytes`, `normalize`. |
 
 ### Callback
 
@@ -48,11 +48,14 @@ sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$CALLBACK_KEY" -r | cut 
 curl -fsS -X POST "$CALLBACK_URL" -H "Relay-Expires: $CALLBACK_EXPIRES" -H "Relay-Signature: $sig" -d "$body"
 ```
 
+A callback may also carry `result`, a JSON object of facts about the run (a probe's format and duration), and a
+failure may set `invalidMedia: true`: the input itself is unusable, so the job cannot be retried.
+
 Each output is `{name, key, sha256, bytes}` and must match the requested names and keys exactly. `200` means
 accepted (`applied: false` for a duplicate), `401` a bad or expired signature, `409` an old attempt.
 
 A template with outputs must also publish the same array as the global output parameter `inventory`, which
-the reconciler reads if the callback never arrives.
+the reconciler reads if the callback never arrives. A `result` is published the same way, as `result`.
 
 The key is bound to job, attempt and expiry, and signs the whole body. It is visible to anyone who can read
 Workflows in the media namespace.

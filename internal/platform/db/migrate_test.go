@@ -33,7 +33,7 @@ func TestFirstInstallAppliesEveryMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res) != 6 {
+	if len(res) != 9 {
 		t.Errorf("applied %d migrations, want 6", len(res))
 	}
 	if ok, err := m.Current(ctx); err != nil || !ok {
@@ -78,7 +78,7 @@ func TestUpIsIdempotent(t *testing.T) {
 func TestDatabaseAheadOfBinaryIsCurrent(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.New(t)
-	newer := withExtra(t, "00007_newer.sql", "-- +goose Up\nCREATE TABLE catalog.added_by_newer_release (id int);\n")
+	newer := withExtra(t, "00010_newer.sql", "-- +goose Up\nCREATE TABLE catalog.added_by_newer_release (id int);\n")
 	mNew, err := db.NewMigratorFS(pool, newer)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestDatabaseAheadOfBinaryIsCurrent(t *testing.T) {
 func TestFailedUpgradeLeavesDatabaseAtLastGoodVersion(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.New(t)
-	bad := withExtra(t, "00007_broken.sql",
+	bad := withExtra(t, "00010_broken.sql",
 		"-- +goose Up\nCREATE TABLE catalog.half_done (id int);\nALTER TABLE catalog.does_not_exist ADD COLUMN x int;\n")
 	m, err := db.NewMigratorFS(pool, bad)
 	if err != nil {
@@ -114,7 +114,7 @@ func TestFailedUpgradeLeavesDatabaseAtLastGoodVersion(t *testing.T) {
 		t.Fatal("broken migration succeeded")
 	}
 	cur, _, err := m.Versions(ctx)
-	if err != nil || cur != 6 {
+	if err != nil || cur != 9 {
 		t.Fatalf("version after failure = %d (err %v), want 6", cur, err)
 	}
 	var half bool

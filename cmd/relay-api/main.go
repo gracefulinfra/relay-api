@@ -94,7 +94,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	jobSvc := &jobs.Service{Pool: a.Pool, River: inserter, Log: a.Logger, Metrics: jobs.NewMetrics(a.Telemetry.Registry), Grants: acc,
-		Kinds: media.JobKinds(), Signer: jobs.Signer{Secret: []byte(c.CallbackSecret), TTL: c.CallbackTTL}}
+		Kinds: media.JobKinds(cat.AudioSettings), Signer: jobs.Signer{Secret: []byte(c.CallbackSecret), TTL: c.CallbackTTL}}
 	resolvers["jobId"] = jobSvc.ShowForJob
 
 	checks, err := a.ReadinessChecks()

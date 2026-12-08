@@ -38,7 +38,7 @@ UPDATE platform.jobs SET last_error = $3, updated_at = now() WHERE id = $1 AND a
 -- name: SetJobResult :exec
 -- Records the reported inventory; the job stays running until the outputs are verified.
 UPDATE platform.jobs
-SET result = $2, state = 'running', workflow_name = coalesce(workflow_name, $3), started_at = coalesce(started_at, now()), updated_at = now()
+SET result = $2, detail = $4, state = 'running', workflow_name = coalesce(workflow_name, $3), started_at = coalesce(started_at, now()), updated_at = now()
 WHERE id = $1;
 
 -- name: FinishJob :one
@@ -50,7 +50,7 @@ RETURNING *;
 
 -- name: RetryJob :one
 UPDATE platform.jobs
-SET state = 'queued', attempt = attempt + 1, workflow_name = NULL, result = NULL, problem = NULL, last_error = NULL,
+SET state = 'queued', attempt = attempt + 1, workflow_name = NULL, result = NULL, detail = NULL, problem = NULL, last_error = NULL,
     started_at = NULL, finished_at = NULL, updated_at = now()
 WHERE id = $1 AND state IN ('failed', 'cancelled')
 RETURNING *;

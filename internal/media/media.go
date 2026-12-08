@@ -220,7 +220,7 @@ func (s *Service) createUpload(ctx context.Context, req relayapi.CreateUploadReq
 
 	asset, err := q.InsertAsset(ctx, mediadb.InsertAssetParams{
 		ShowID: show, EpisodeID: req.EpisodeId, LineageID: lineage, Version: version, Role: role, Edition: edition,
-		FileName: b.FileName, DeclaredMime: mime, DeclaredBytes: b.Bytes, CreatedBy: owner,
+		FileName: b.FileName, DeclaredMime: mime, DeclaredBytes: &b.Bytes, CreatedBy: owner,
 	})
 	if err != nil {
 		var pe *pgconn.PgError

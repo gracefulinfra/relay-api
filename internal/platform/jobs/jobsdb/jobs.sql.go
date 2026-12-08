@@ -47,7 +47,7 @@ UPDATE platform.jobs
 SET state = $1, problem = $2, last_error = $3,
     workflow_name = coalesce(workflow_name, $4), finished_at = now(), updated_at = now()
 WHERE id = $5 AND state IN ('queued', 'running')
-RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at
+RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail
 `
 
 type FinishJobParams struct {
@@ -86,12 +86,13 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (PlatformJ
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const getActiveJob = `-- name: GetActiveJob :one
-SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at FROM platform.jobs WHERE subject_id = $1 AND kind = $2 AND input_hash = $3 AND state IN ('queued', 'running')
+SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail FROM platform.jobs WHERE subject_id = $1 AND kind = $2 AND input_hash = $3 AND state IN ('queued', 'running')
 `
 
 type GetActiveJobParams struct {
@@ -122,12 +123,13 @@ func (q *Queries) GetActiveJob(ctx context.Context, arg GetActiveJobParams) (Pla
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const getJob = `-- name: GetJob :one
-SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at FROM platform.jobs WHERE id = $1
+SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail FROM platform.jobs WHERE id = $1
 `
 
 func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (PlatformJob, error) {
@@ -152,12 +154,13 @@ func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (PlatformJob, error)
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const getJobForUpdate = `-- name: GetJobForUpdate :one
-SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at FROM platform.jobs WHERE id = $1 FOR UPDATE
+SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail FROM platform.jobs WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetJobForUpdate(ctx context.Context, id uuid.UUID) (PlatformJob, error) {
@@ -182,6 +185,7 @@ func (q *Queries) GetJobForUpdate(ctx context.Context, id uuid.UUID) (PlatformJo
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
@@ -190,7 +194,7 @@ const insertJob = `-- name: InsertJob :one
 INSERT INTO platform.jobs (id, kind, show_id, subject_type, subject_id, input_hash, spec, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (subject_id, kind, input_hash) WHERE state IN ('queued', 'running') DO NOTHING
-RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at
+RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail
 `
 
 type InsertJobParams struct {
@@ -236,12 +240,13 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (PlatformJ
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at FROM platform.jobs
+SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail FROM platform.jobs
 WHERE ($1::boolean OR show_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR show_id = $3)
   AND ($4::uuid IS NULL OR subject_id = $4)
@@ -303,6 +308,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]PlatformJ
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.UpdatedAt,
+			&i.Detail,
 		); err != nil {
 			return nil, err
 		}
@@ -352,10 +358,10 @@ func (q *Queries) NoteJobError(ctx context.Context, arg NoteJobErrorParams) erro
 
 const retryJob = `-- name: RetryJob :one
 UPDATE platform.jobs
-SET state = 'queued', attempt = attempt + 1, workflow_name = NULL, result = NULL, problem = NULL, last_error = NULL,
+SET state = 'queued', attempt = attempt + 1, workflow_name = NULL, result = NULL, detail = NULL, problem = NULL, last_error = NULL,
     started_at = NULL, finished_at = NULL, updated_at = now()
 WHERE id = $1 AND state IN ('failed', 'cancelled')
-RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at
+RETURNING id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail
 `
 
 func (q *Queries) RetryJob(ctx context.Context, id uuid.UUID) (PlatformJob, error) {
@@ -380,13 +386,14 @@ func (q *Queries) RetryJob(ctx context.Context, id uuid.UUID) (PlatformJob, erro
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.UpdatedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const setJobResult = `-- name: SetJobResult :exec
 UPDATE platform.jobs
-SET result = $2, state = 'running', workflow_name = coalesce(workflow_name, $3), started_at = coalesce(started_at, now()), updated_at = now()
+SET result = $2, detail = $4, state = 'running', workflow_name = coalesce(workflow_name, $3), started_at = coalesce(started_at, now()), updated_at = now()
 WHERE id = $1
 `
 
@@ -394,16 +401,22 @@ type SetJobResultParams struct {
 	ID           uuid.UUID
 	Result       []byte
 	WorkflowName *string
+	Detail       []byte
 }
 
 // Records the reported inventory; the job stays running until the outputs are verified.
 func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) error {
-	_, err := q.db.Exec(ctx, setJobResult, arg.ID, arg.Result, arg.WorkflowName)
+	_, err := q.db.Exec(ctx, setJobResult,
+		arg.ID,
+		arg.Result,
+		arg.WorkflowName,
+		arg.Detail,
+	)
 	return err
 }
 
 const staleActiveJobs = `-- name: StaleActiveJobs :many
-SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at FROM platform.jobs WHERE state IN ('queued', 'running') AND updated_at < $1 ORDER BY updated_at LIMIT $2
+SELECT id, kind, show_id, subject_type, subject_id, input_hash, spec, state, attempt, workflow_name, result, problem, last_error, created_by, created_at, started_at, finished_at, updated_at, detail FROM platform.jobs WHERE state IN ('queued', 'running') AND updated_at < $1 ORDER BY updated_at LIMIT $2
 `
 
 type StaleActiveJobsParams struct {
@@ -440,6 +453,7 @@ func (q *Queries) StaleActiveJobs(ctx context.Context, arg StaleActiveJobsParams
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.UpdatedAt,
+			&i.Detail,
 		); err != nil {
 			return nil, err
 		}

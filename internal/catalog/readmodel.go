@@ -29,6 +29,8 @@ type ShowInfo struct {
 	Explicit, Archived         bool
 	RequireSeparateApprover    bool
 	ArtworkAssetID             uuid.NullUUID
+	// Audio pipeline settings (P1-06).
+	LoudnessNormalization, AACRendition bool
 }
 
 // EpisodeInfo is an episode's identity and state dimensions.
@@ -69,6 +71,7 @@ func showInfo(r catalogdb.CatalogShow) ShowInfo {
 		ID: r.ID, NetworkID: r.NetworkID, PodcastGUID: r.PodcastGuid, Slug: r.Slug, Title: r.Title, Author: r.Author,
 		Language: r.Language, FeedURL: r.FeedUrl, Explicit: r.Explicit, Archived: r.Status == "archived",
 		RequireSeparateApprover: r.RequireSeparateApprover, ArtworkAssetID: r.ArtworkAssetID,
+		LoudnessNormalization: r.LoudnessNormalization, AACRendition: r.AacRendition,
 	}
 }
 
@@ -95,6 +98,12 @@ func (s *Service) ShowByID(ctx context.Context, id uuid.UUID) (ShowInfo, error) 
 		return ShowInfo{}, missing(err)
 	}
 	return showInfo(r), nil
+}
+
+// AudioSettings returns what the media pipeline should make for a show.
+func (s *Service) AudioSettings(ctx context.Context, id uuid.UUID) (normalize, aac bool, err error) {
+	show, err := s.ShowByID(ctx, id)
+	return show.LoudnessNormalization, show.AACRendition, err
 }
 
 // ResolveShowSlug finds the show a public slug names, current or earlier. ErrNotFound if it names none.
