@@ -31,6 +31,9 @@ const (
 // reconciler reads when a callback never arrived.
 const InventoryOutput = "inventory"
 
+// ResultOutput is the global output parameter holding the JSON object a callback sends as "result".
+const ResultOutput = "result"
+
 // Workflow is a submission from a named WorkflowTemplate. Nothing else can be expressed, on purpose: the
 // cluster refuses inline workflows (templateReferencing: Strict).
 type Workflow struct {

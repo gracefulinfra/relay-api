@@ -117,8 +117,8 @@ github.com/google/renameio v0.1.0 h1:GOZbcHa3HfsPKPlmyPyN2KEohoMXOhdMbHrvbpl2QaA
 github.com/google/renameio v0.1.0/go.mod h1:KWCgfxg9yswjAJkECMjeO8J8rahYeXnNhOm40UhjYkI=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
-github.com/gracefulinfra/relay-contracts/gen/go v0.1.0 h1:0TqxTuJ4jv83HYhDtaGwCnM8+oEpRuERKaqrSA7apv0=
-github.com/gracefulinfra/relay-contracts/gen/go v0.1.0/go.mod h1:OISwtEigQ6pBqFqAkql6zOp19XENH7DiGXymdU5x2iA=
+github.com/gracefulinfra/relay-contracts/gen/go v0.1.1-0.20261208163033-938e6fffcaa0 h1:YnPcGFGmtTSFvalb+qFvL+0ZnfTdZzC2gNzHKLfDksY=
+github.com/gracefulinfra/relay-contracts/gen/go v0.1.1-0.20261208163033-938e6fffcaa0/go.mod h1:OISwtEigQ6pBqFqAkql6zOp19XENH7DiGXymdU5x2iA=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/jackc/pgerrcode v0.0.0-20240316143900-6e2875d9b438 h1:Dj0L5fhJ9F82ZJyVOmBx6msDp/kfd1t9GRfny/mfJA0=

@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"github.com/gracefulinfra/relay-api/internal/platform/db"
 	"github.com/gracefulinfra/relay-api/internal/platform/jobs/jobsdb"
 	"github.com/gracefulinfra/relay-api/internal/platform/problem"
 )
@@ -62,10 +61,27 @@ type Kind struct {
 	Name string
 	// Template is the WorkflowTemplate in the media namespace that runs it.
 	Template string
-	// OnSucceeded, if set, records the verified outputs. It runs in the transaction that marks the job
-	// succeeded, so assets are registered exactly once.
-	OnSucceeded func(ctx context.Context, tx db.Queryer, job Job, outputs []Artifact) error
+	// The hooks run in the transaction that changes the job, so the module's records and the job never
+	// disagree. All are optional.
+
+	// OnStarted follows a successful submission.
+	OnStarted func(ctx context.Context, tx pgx.Tx, job Job) error
+	// OnSucceeded records the verified outputs and the workflow's result, exactly once. A *RejectError
+	// fails the job instead; return it before writing anything.
+	OnSucceeded func(ctx context.Context, s *Service, tx pgx.Tx, job Job, outputs []Artifact, result json.RawMessage) error
+	// OnFailed follows the job's failure. problem is the job's problem document.
+	OnFailed func(ctx context.Context, tx pgx.Tx, job Job, problem json.RawMessage) error
+	// OnRetry runs when an operator retries the job; it may refuse with a problem.
+	OnRetry func(ctx context.Context, tx pgx.Tx, job Job) error
 }
+
+// RejectError is an OnSucceeded refusing what the workflow reported.
+type RejectError struct{ Reason string }
+
+func (e *RejectError) Error() string { return e.Reason }
+
+// SlugInvalidMedia is the problem type of a job whose input is not usable media. Running it again cannot help.
+const SlugInvalidMedia = "invalid-media"
 
 // ObjectReader reads outputs so their hashes can be checked.
 type ObjectReader interface {
@@ -140,6 +156,10 @@ type Report struct {
 	Succeeded bool
 	Outputs   []Artifact
 	Message   string
+	// Result is a JSON object the workflow reports beside its files.
+	Result json.RawMessage
+	// InvalidMedia marks a failure caused by the input itself.
+	InvalidMedia bool
 }
 
 // Errors Complete returns.
@@ -179,7 +199,11 @@ func (s *Service) Complete(ctx context.Context, id uuid.UUID, r Report) (applied
 			if msg == "" {
 				msg = "The workflow failed."
 			}
-			finished, err = s.fail(ctx, tx, job, "workflow-failed", "Processing failed", msg, name)
+			slug, title := "workflow-failed", "Processing failed"
+			if r.InvalidMedia {
+				slug, title = SlugInvalidMedia, "Invalid media"
+			}
+			finished, err = s.fail(ctx, tx, job, slug, title, msg, name)
 			return err
 		}
 		spec, err := decodeSpec(job)
@@ -191,14 +215,14 @@ func (s *Service) Complete(ctx context.Context, id uuid.UUID, r Report) (applied
 			return err
 		}
 		if len(spec.Outputs) == 0 {
-			finished, err = s.succeed(ctx, tx, job, nil, name)
+			finished, err = s.succeed(ctx, tx, job, nil, r.Result, name)
 			return err
 		}
 		raw, err := json.Marshal(r.Outputs)
 		if err != nil {
 			return err
 		}
-		if err := q.SetJobResult(ctx, jobsdb.SetJobResultParams{ID: job.ID, Result: raw, WorkflowName: name}); err != nil {
+		if err := q.SetJobResult(ctx, jobsdb.SetJobResultParams{ID: job.ID, Result: raw, WorkflowName: name, Detail: r.Result}); err != nil {
 			return err
 		}
 		_, err = s.River.InsertTx(ctx, tx, VerifyArgs{JobID: job.ID, Attempt: job.Attempt}, nil)
@@ -241,9 +265,14 @@ func checkInventory(want []Output, got []Artifact) string {
 
 // succeed and fail move a locked, active job to its final state. Callers observe the returned job after
 // their transaction commits.
-func (s *Service) succeed(ctx context.Context, tx pgx.Tx, job Job, outputs []Artifact, name *string) (*Job, error) {
+func (s *Service) succeed(ctx context.Context, tx pgx.Tx, job Job, outputs []Artifact, result json.RawMessage, name *string) (*Job, error) {
 	if k := s.Kinds[job.Kind]; k.OnSucceeded != nil {
-		if err := k.OnSucceeded(ctx, tx, job, outputs); err != nil {
+		err := k.OnSucceeded(ctx, s, tx, job, outputs, result)
+		var reject *RejectError
+		if errors.As(err, &reject) {
+			return s.fail(ctx, tx, job, "workflow-result-rejected", "Unusable result", reject.Reason, name)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("record outputs: %w", err)
 		}
 	}
@@ -263,6 +292,11 @@ func (s *Service) fail(ctx context.Context, tx pgx.Tx, job Job, slug, title, det
 	done, err := jobsdb.New(tx).FinishJob(ctx, jobsdb.FinishJobParams{ID: job.ID, State: StateFailed, Problem: raw, LastError: &detail, WorkflowName: name})
 	if err != nil {
 		return nil, fmt.Errorf("finish job: %w", err)
+	}
+	if k := s.Kinds[job.Kind]; k.OnFailed != nil {
+		if err := k.OnFailed(ctx, tx, done, raw); err != nil {
+			return nil, fmt.Errorf("record failure: %w", err)
+		}
 	}
 	return &done, nil
 }

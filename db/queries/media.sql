@@ -125,3 +125,48 @@ UPDATE media.uploads SET next_attempt_at = $2 WHERE asset_id = $1;
 -- name: SetAssetProbing :one
 -- M5. Returns no row unless the asset is still `uploaded`.
 UPDATE media.assets SET processing_state = 'probing' WHERE id = $1 AND processing_state = 'uploaded' RETURNING id;
+
+-- name: SetAssetReady :execrows
+-- M6: the probe accepted the master.
+UPDATE media.assets
+SET processing_state = 'ready', format = $2, media_type = 'audio', duration_ms = $3, bitrate_kbps = $4
+WHERE id = $1 AND processing_state = 'probing';
+
+-- name: SetAssetInvalid :execrows
+-- M7: terminal.
+UPDATE media.assets SET processing_state = 'rejected', problem = $2 WHERE id = $1 AND processing_state = 'probing';
+
+-- name: RenditionLineage :one
+-- The lineage that earlier versions of this master already gave this format, and its newest version.
+SELECT r.lineage_id, max(r.version)::integer AS latest_version
+FROM media.assets r
+JOIN media.assets m ON m.id = r.source_asset_id
+WHERE r.role = 'rendition' AND r.format = $1 AND m.lineage_id = $2
+GROUP BY r.lineage_id;
+
+-- name: InsertRendition :exec
+-- M4: planned from a ready master. The key is fixed now, so every retry writes the same object.
+INSERT INTO media.assets (id, show_id, episode_id, lineage_id, version, role, edition, file_name, declared_mime,
+    format, media_type, source_asset_id, storage_key, processing_state, created_by)
+VALUES ($1, $2, $3, $4, $5, 'rendition', $6, $7, $8, $9, $10, $11, $12, 'queued', $13);
+
+-- name: SetRenditionsProcessing :exec
+-- M8.
+UPDATE media.assets SET processing_state = 'processing'
+WHERE source_asset_id = $1 AND storage_key = ANY(@keys::text[]) AND processing_state = 'queued';
+
+-- name: SetRenditionReady :execrows
+-- M9: the stored object was re-read and matches.
+UPDATE media.assets
+SET processing_state = 'ready', bytes = $3, sha256 = $4, duration_ms = $5, bitrate_kbps = $6, problem = NULL
+WHERE source_asset_id = $1 AND storage_key = $2 AND processing_state IN ('queued', 'processing');
+
+-- name: SetRenditionsFailed :exec
+-- M10.
+UPDATE media.assets SET processing_state = 'failed', problem = $2
+WHERE source_asset_id = $1 AND storage_key = ANY(@keys::text[]) AND processing_state IN ('queued', 'processing');
+
+-- name: SetRenditionsQueued :exec
+-- M11: a retry of the same job.
+UPDATE media.assets SET processing_state = 'queued', problem = NULL
+WHERE source_asset_id = $1 AND storage_key = ANY(@keys::text[]) AND processing_state = 'failed';

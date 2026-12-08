@@ -154,6 +154,11 @@ func (s *Service) retry(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Job, erro
 	if before.State != StateFailed && before.State != StateCancelled {
 		return Job{}, problem.Err(problem.Conflict("Only a failed or cancelled job can be retried; this one is " + before.State + "."))
 	}
+	if k := s.Kinds[before.Kind]; k.OnRetry != nil {
+		if err := k.OnRetry(ctx, tx, before); err != nil {
+			return Job{}, err
+		}
+	}
 	job, err := q.RetryJob(ctx, id)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {

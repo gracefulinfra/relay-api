@@ -31,5 +31,9 @@ Format: `- [ ] (<prompt that found it>) <what> — <why it matters>`.
 - [ ] (P1-04) tusd logs warnings and errors as JSON to stderr through its own logger, outside relay-api's slog setup and trace IDs. Bridge it if upload debugging needs correlation.
 - [ ] (P1-05) relay-infra: the `relay-probe` WorkflowTemplate, `templateReferencing: Strict`, the dispatcher's Role (create/get on workflows in `relay-media`), admission rules for allowed templates, network policy for the callback port, the `RELAY_ARGO_*` and `RELAY_CALLBACK_*` settings with the shared secret, River UI (off in the laptop profile), and the k3d run that kills the worker mid-dispatch.
 - [ ] (P1-05) The callback secret has no rotation: replacing it invalidates keys held by running workflows, which then finish through the reconciler.
-- [ ] (P1-06) Record probe results (M6, M7) in the probe kind's `OnSucceeded`; until then a succeeded probe leaves the asset in `probing`.
+- [x] (P1-06) Record probe results (M6, M7) in the probe kind's `OnSucceeded`. Done.
 - [ ] (P1-05) An outbox event that cannot be handled blocks the ones behind it. Add a dead-letter column if a second event type appears.
+- [ ] (P1-06) Artwork stays `uploaded`: nothing validates images. P1-09 readiness needs it `ready` (dimensions and format per Apple's rules).
+- [ ] (P1-06) `retryAsset` is still `501`; retrying the asset's job does the same thing.
+- [ ] (P1-06) Changing a show's audio settings does not re-encode existing masters. Add a "re-encode" action if a show needs it.
+- [ ] (P1-06) Before merging, replace the relay-contracts pseudo-version in go.mod with `v0.2.0`.

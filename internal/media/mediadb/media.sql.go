@@ -383,7 +383,7 @@ type InsertAssetParams struct {
 	Edition       string
 	FileName      string
 	DeclaredMime  string
-	DeclaredBytes int64
+	DeclaredBytes *int64
 	CreatedBy     uuid.UUID
 }
 
@@ -445,6 +445,48 @@ type InsertOutboxParams struct {
 
 func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) error {
 	_, err := q.db.Exec(ctx, insertOutbox, arg.EventType, arg.AggregateID, arg.Payload)
+	return err
+}
+
+const insertRendition = `-- name: InsertRendition :exec
+INSERT INTO media.assets (id, show_id, episode_id, lineage_id, version, role, edition, file_name, declared_mime,
+    format, media_type, source_asset_id, storage_key, processing_state, created_by)
+VALUES ($1, $2, $3, $4, $5, 'rendition', $6, $7, $8, $9, $10, $11, $12, 'queued', $13)
+`
+
+type InsertRenditionParams struct {
+	ID            uuid.UUID
+	ShowID        uuid.UUID
+	EpisodeID     uuid.UUID
+	LineageID     uuid.UUID
+	Version       int32
+	Edition       string
+	FileName      string
+	DeclaredMime  string
+	Format        *string
+	MediaType     *string
+	SourceAssetID uuid.NullUUID
+	StorageKey    *string
+	CreatedBy     uuid.UUID
+}
+
+// M4: planned from a ready master. The key is fixed now, so every retry writes the same object.
+func (q *Queries) InsertRendition(ctx context.Context, arg InsertRenditionParams) error {
+	_, err := q.db.Exec(ctx, insertRendition,
+		arg.ID,
+		arg.ShowID,
+		arg.EpisodeID,
+		arg.LineageID,
+		arg.Version,
+		arg.Edition,
+		arg.FileName,
+		arg.DeclaredMime,
+		arg.Format,
+		arg.MediaType,
+		arg.SourceAssetID,
+		arg.StorageKey,
+		arg.CreatedBy,
+	)
 	return err
 }
 
@@ -620,6 +662,32 @@ func (q *Queries) MarkUploadFinalizing(ctx context.Context, assetID uuid.UUID) (
 	return result.RowsAffected(), nil
 }
 
+const renditionLineage = `-- name: RenditionLineage :one
+SELECT r.lineage_id, max(r.version)::integer AS latest_version
+FROM media.assets r
+JOIN media.assets m ON m.id = r.source_asset_id
+WHERE r.role = 'rendition' AND r.format = $1 AND m.lineage_id = $2
+GROUP BY r.lineage_id
+`
+
+type RenditionLineageParams struct {
+	Format    *string
+	LineageID uuid.UUID
+}
+
+type RenditionLineageRow struct {
+	LineageID     uuid.UUID
+	LatestVersion int32
+}
+
+// The lineage that earlier versions of this master already gave this format, and its newest version.
+func (q *Queries) RenditionLineage(ctx context.Context, arg RenditionLineageParams) (RenditionLineageRow, error) {
+	row := q.db.QueryRow(ctx, renditionLineage, arg.Format, arg.LineageID)
+	var i RenditionLineageRow
+	err := row.Scan(&i.LineageID, &i.LatestVersion)
+	return i, err
+}
+
 const retryUploadLater = `-- name: RetryUploadLater :exec
 UPDATE media.uploads
 SET attempts = attempts + 1, last_error = $2, next_attempt_at = $3, updated_at = now()
@@ -649,6 +717,24 @@ func (q *Queries) SetAssetExpired(ctx context.Context, id uuid.UUID) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const setAssetInvalid = `-- name: SetAssetInvalid :execrows
+UPDATE media.assets SET processing_state = 'rejected', problem = $2 WHERE id = $1 AND processing_state = 'probing'
+`
+
+type SetAssetInvalidParams struct {
+	ID      uuid.UUID
+	Problem []byte
+}
+
+// M7: terminal.
+func (q *Queries) SetAssetInvalid(ctx context.Context, arg SetAssetInvalidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAssetInvalid, arg.ID, arg.Problem)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setAssetProbing = `-- name: SetAssetProbing :one
 UPDATE media.assets SET processing_state = 'probing' WHERE id = $1 AND processing_state = 'uploaded' RETURNING id
 `
@@ -659,6 +745,33 @@ func (q *Queries) SetAssetProbing(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const setAssetReady = `-- name: SetAssetReady :execrows
+UPDATE media.assets
+SET processing_state = 'ready', format = $2, media_type = 'audio', duration_ms = $3, bitrate_kbps = $4
+WHERE id = $1 AND processing_state = 'probing'
+`
+
+type SetAssetReadyParams struct {
+	ID          uuid.UUID
+	Format      *string
+	DurationMs  *int64
+	BitrateKbps *int32
+}
+
+// M6: the probe accepted the master.
+func (q *Queries) SetAssetReady(ctx context.Context, arg SetAssetReadyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAssetReady,
+		arg.ID,
+		arg.Format,
+		arg.DurationMs,
+		arg.BitrateKbps,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setAssetRejected = `-- name: SetAssetRejected :one
@@ -768,6 +881,86 @@ func (q *Queries) SetAssetUploaded(ctx context.Context, arg SetAssetUploadedPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setRenditionReady = `-- name: SetRenditionReady :execrows
+UPDATE media.assets
+SET processing_state = 'ready', bytes = $3, sha256 = $4, duration_ms = $5, bitrate_kbps = $6, problem = NULL
+WHERE source_asset_id = $1 AND storage_key = $2 AND processing_state IN ('queued', 'processing')
+`
+
+type SetRenditionReadyParams struct {
+	SourceAssetID uuid.NullUUID
+	StorageKey    *string
+	Bytes         *int64
+	Sha256        *string
+	DurationMs    *int64
+	BitrateKbps   *int32
+}
+
+// M9: the stored object was re-read and matches.
+func (q *Queries) SetRenditionReady(ctx context.Context, arg SetRenditionReadyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRenditionReady,
+		arg.SourceAssetID,
+		arg.StorageKey,
+		arg.Bytes,
+		arg.Sha256,
+		arg.DurationMs,
+		arg.BitrateKbps,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRenditionsFailed = `-- name: SetRenditionsFailed :exec
+UPDATE media.assets SET processing_state = 'failed', problem = $2
+WHERE source_asset_id = $1 AND storage_key = ANY($3::text[]) AND processing_state IN ('queued', 'processing')
+`
+
+type SetRenditionsFailedParams struct {
+	SourceAssetID uuid.NullUUID
+	Problem       []byte
+	Keys          []string
+}
+
+// M10.
+func (q *Queries) SetRenditionsFailed(ctx context.Context, arg SetRenditionsFailedParams) error {
+	_, err := q.db.Exec(ctx, setRenditionsFailed, arg.SourceAssetID, arg.Problem, arg.Keys)
+	return err
+}
+
+const setRenditionsProcessing = `-- name: SetRenditionsProcessing :exec
+UPDATE media.assets SET processing_state = 'processing'
+WHERE source_asset_id = $1 AND storage_key = ANY($2::text[]) AND processing_state = 'queued'
+`
+
+type SetRenditionsProcessingParams struct {
+	SourceAssetID uuid.NullUUID
+	Keys          []string
+}
+
+// M8.
+func (q *Queries) SetRenditionsProcessing(ctx context.Context, arg SetRenditionsProcessingParams) error {
+	_, err := q.db.Exec(ctx, setRenditionsProcessing, arg.SourceAssetID, arg.Keys)
+	return err
+}
+
+const setRenditionsQueued = `-- name: SetRenditionsQueued :exec
+UPDATE media.assets SET processing_state = 'queued', problem = NULL
+WHERE source_asset_id = $1 AND storage_key = ANY($2::text[]) AND processing_state = 'failed'
+`
+
+type SetRenditionsQueuedParams struct {
+	SourceAssetID uuid.NullUUID
+	Keys          []string
+}
+
+// M11: a retry of the same job.
+func (q *Queries) SetRenditionsQueued(ctx context.Context, arg SetRenditionsQueuedParams) error {
+	_, err := q.db.Exec(ctx, setRenditionsQueued, arg.SourceAssetID, arg.Keys)
+	return err
 }
 
 const setUploadStoreID = `-- name: SetUploadStoreID :execrows

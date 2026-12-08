@@ -21,7 +21,7 @@ type MediaAsset struct {
 	Edition         string
 	FileName        string
 	DeclaredMime    string
-	DeclaredBytes   int64
+	DeclaredBytes   *int64
 	Bytes           *int64
 	Sha256          *string
 	StorageKey      *string

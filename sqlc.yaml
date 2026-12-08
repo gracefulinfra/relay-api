@@ -43,7 +43,7 @@ sql:
           - {db_type: "uuid", go_type: "github.com/google/uuid.UUID"}
           - {db_type: "uuid", nullable: true, go_type: "github.com/google/uuid.NullUUID"}
   - engine: postgresql
-    schema: [db/migrations/00001_baseline.sql, db/migrations/00004_catalog.sql]
+    schema: [db/migrations/00001_baseline.sql, db/migrations/00004_catalog.sql, db/migrations/00007_show_audio_settings.sql]
     queries: db/queries/catalog.sql
     gen:
       go:
@@ -58,7 +58,7 @@ sql:
           - {db_type: "uuid", go_type: "github.com/google/uuid.UUID"}
           - {db_type: "uuid", nullable: true, go_type: "github.com/google/uuid.NullUUID"}
   - engine: postgresql
-    schema: [db/migrations/00001_baseline.sql, db/migrations/00005_media.sql]
+    schema: [db/migrations/00001_baseline.sql, db/migrations/00005_media.sql, db/migrations/00008_media_renditions.sql]
     queries: db/queries/media.sql
     gen:
       go:
@@ -76,7 +76,7 @@ sql:
           - {db_type: "pg_catalog.int8", nullable: true, go_type: {type: "int64", pointer: true}}
           - {db_type: "pg_catalog.int4", nullable: true, go_type: {type: "int32", pointer: true}}
   - engine: postgresql
-    schema: [db/migrations/00001_baseline.sql, db/migrations/00006_jobs.sql]
+    schema: [db/migrations/00001_baseline.sql, db/migrations/00006_jobs.sql, db/migrations/00009_job_detail.sql]
     queries: db/queries/jobs.sql
     gen:
       go:

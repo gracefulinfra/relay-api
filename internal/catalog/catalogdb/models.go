@@ -130,6 +130,8 @@ type CatalogShow struct {
 	Version                 int64
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
+	LoudnessNormalization   bool
+	AacRendition            bool
 }
 
 type CatalogSlugHistory struct {

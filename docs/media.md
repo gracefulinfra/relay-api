@@ -59,3 +59,18 @@ should own the rules (follow-up).
 - `make test-upload-s3` (16 MiB) and `make test-upload-large` (**2 GiB**, about 2 minutes, needs about 6 GiB
   free) run the same flow against the dev stack's SeaweedFS through tusd's S3 store. They need only the
   `seaweedfs` and `seaweedfs-buckets` services of relay-infra's `compose/compose.yaml`.
+
+## Audio pipeline (P1-06)
+
+| Step | Job | Result |
+| --- | --- | --- |
+| Upload finishes | `probe` (`relay-probe`) | master `ready` with format, duration and bitrate, or `rejected` with the reason |
+| Master `ready` | `encode_audio` (`audio-process`) | MP3, optional M4A (`aacRendition`), and waveform JSON |
+
+Renditions are `media.assets` rows with `role=rendition` and `sourceAssetId` set, planned `queued` when the
+probe succeeds and `ready` only after relay-worker has re-read each object and matched its size and SHA-256.
+Keys are `renditions/{show}/{episode}/{masterAssetId}/v{n}/{file}`. A new master version adds the next version
+to the same rendition lineages. `loudnessNormalization` and `aacRendition` are read when the probe succeeds.
+
+A rejected master is final: upload a new version. A failed probe or encode for any other reason is retried
+with `POST /v0/jobs/{id}/retry`. Artwork does not go through the pipeline.

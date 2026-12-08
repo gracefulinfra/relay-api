@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/gracefulinfra/relay-api/internal/catalog"
 	"github.com/gracefulinfra/relay-api/internal/media"
 	"github.com/gracefulinfra/relay-api/internal/platform/app"
 	"github.com/gracefulinfra/relay-api/internal/platform/health"
@@ -81,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 func jobService(ctx context.Context, a *app.App) (*jobs.Service, error) {
 	c := a.Config
 	svc := &jobs.Service{Pool: a.Pool, Log: a.Logger, Metrics: jobs.NewMetrics(a.Telemetry.Registry),
-		Kinds:  media.JobKinds(),
+		Kinds:  media.JobKinds((&catalog.Service{Pool: a.Pool}).AudioSettings),
 		Signer: jobs.Signer{Secret: []byte(c.CallbackSecret), TTL: c.CallbackTTL}, CallbackURL: strings.TrimRight(c.CallbackURL, "/")}
 	a.Telemetry.Registry.MustRegister(jobs.NewDepthCollector(a.Pool, a.Logger))
 	if c.ArgoNamespace != "" {
