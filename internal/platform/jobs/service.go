@@ -285,7 +285,11 @@ func (s *Service) succeed(ctx context.Context, tx pgx.Tx, job Job, outputs []Art
 
 func (s *Service) fail(ctx context.Context, tx pgx.Tx, job Job, slug, title, detail string, name *string) (*Job, error) {
 	detail = truncate(detail, 1000)
-	raw, err := json.Marshal(problem.New(http.StatusInternalServerError, slug, title, detail))
+	status := http.StatusInternalServerError
+	if slug == SlugInvalidMedia {
+		status = http.StatusUnprocessableEntity // the file is at fault, not the platform
+	}
+	raw, err := json.Marshal(problem.New(status, slug, title, detail))
 	if err != nil {
 		return nil, err
 	}

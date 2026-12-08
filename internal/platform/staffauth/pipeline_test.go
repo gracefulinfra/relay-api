@@ -182,7 +182,7 @@ func TestInvalidMasterIsRejected(t *testing.T) {
 
 	for _, got := range []map[string]any{e.asset(admin, master.assetID).json(t), e.jobItems(admin, "?kind=probe")[0]} {
 		p, ok := got["problem"].(map[string]any)
-		if !ok || p["detail"] != reason || !strings.HasSuffix(p["type"].(string), "invalid-media") {
+		if !ok || p["detail"] != reason || p["status"] != float64(422) || !strings.HasSuffix(p["type"].(string), "invalid-media") {
 			t.Fatalf("problem = %v", got)
 		}
 	}
