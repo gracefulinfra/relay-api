@@ -10,6 +10,7 @@ package staffauth_test
 //	RELAY_TEST_UPLOAD_BYTES (default 16 MiB)
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -18,8 +19,10 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,4 +166,19 @@ func TestLargeUploadResumesOnS3(t *testing.T) {
 	}
 	t.Logf("%d bytes uploaded, resumed, verified in %s", total, time.Since(start).Round(time.Second))
 	_ = backend.Objects.Delete(t.Context(), key) // leave the bucket as found
+}
+
+// patchStream sends one tus PATCH whose body is r, starting at offset. A body that fails part-way is a
+// dropped connection; the response is whatever the server managed to answer.
+func (e *env) patchStream(bearer, url string, offset int64, r io.Reader) *httptest.ResponseRecorder {
+	e.t.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPatch, strings.TrimPrefix(url, "https://api.test"), r)
+	req.RemoteAddr = "203.0.113.9:4444"
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Content-Type", "application/offset+octet-stream")
+	req.Header.Set("Upload-Offset", strconv.FormatInt(offset, 10))
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return rec
 }

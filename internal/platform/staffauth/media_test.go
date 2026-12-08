@@ -81,21 +81,6 @@ func (e *env) patch(bearer, url string, data []byte, from, to int) *httptest.Res
 	return e.tus(bearer, http.MethodPatch, url, data[from:to], map[string]string{"Upload-Offset": strconv.Itoa(from)})
 }
 
-// patchStream sends one tus PATCH whose body is r, starting at offset. A body that fails part-way is a
-// dropped connection; the response is whatever the server managed to answer.
-func (e *env) patchStream(bearer, url string, offset int64, r io.Reader) *httptest.ResponseRecorder {
-	e.t.Helper()
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodPatch, strings.TrimPrefix(url, "https://api.test"), r)
-	req.RemoteAddr = "203.0.113.9:4444"
-	req.Header.Set("Tus-Resumable", "1.0.0")
-	req.Header.Set("Content-Type", "application/offset+octet-stream")
-	req.Header.Set("Upload-Offset", strconv.FormatInt(offset, 10))
-	req.Header.Set("Authorization", "Bearer "+bearer)
-	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, req)
-	return rec
-}
-
 type upload struct{ assetID, url string }
 
 // startUpload calls createUpload for an episode.
