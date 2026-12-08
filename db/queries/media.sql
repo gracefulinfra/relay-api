@@ -121,3 +121,7 @@ FOR UPDATE SKIP LOCKED;
 
 -- name: DeferUploadCheck :exec
 UPDATE media.uploads SET next_attempt_at = $2 WHERE asset_id = $1;
+
+-- name: SetAssetProbing :one
+-- M5. Returns no row unless the asset is still `uploaded`.
+UPDATE media.assets SET processing_state = 'probing' WHERE id = $1 AND processing_state = 'uploaded' RETURNING id;

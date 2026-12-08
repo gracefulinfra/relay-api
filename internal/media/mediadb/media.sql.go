@@ -649,6 +649,18 @@ func (q *Queries) SetAssetExpired(ctx context.Context, id uuid.UUID) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const setAssetProbing = `-- name: SetAssetProbing :one
+UPDATE media.assets SET processing_state = 'probing' WHERE id = $1 AND processing_state = 'uploaded' RETURNING id
+`
+
+// M5. Returns no row unless the asset is still `uploaded`.
+func (q *Queries) SetAssetProbing(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, setAssetProbing, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const setAssetRejected = `-- name: SetAssetRejected :one
 UPDATE media.assets
 SET processing_state = 'rejected', problem = $2, bytes = $3, sha256 = $4

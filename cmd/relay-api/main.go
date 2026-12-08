@@ -19,6 +19,7 @@ import (
 	"github.com/gracefulinfra/relay-api/internal/platform/app"
 	"github.com/gracefulinfra/relay-api/internal/platform/health"
 	"github.com/gracefulinfra/relay-api/internal/platform/idempotency"
+	"github.com/gracefulinfra/relay-api/internal/platform/jobs"
 	"github.com/gracefulinfra/relay-api/internal/platform/server"
 	"github.com/gracefulinfra/relay-api/internal/platform/staffauth"
 )
@@ -87,11 +88,20 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 
+	// Jobs (P1-05): list and retry on the public API; completion callbacks on the internal listener.
+	inserter, err := jobs.NewInsertClient(a.Pool, a.Logger)
+	if err != nil {
+		return err
+	}
+	jobSvc := &jobs.Service{Pool: a.Pool, River: inserter, Log: a.Logger, Metrics: jobs.NewMetrics(a.Telemetry.Registry), Grants: acc,
+		Kinds: media.JobKinds(), Signer: jobs.Signer{Secret: []byte(c.CallbackSecret), TTL: c.CallbackTTL}}
+	resolvers["jobId"] = jobSvc.ShowForJob
+
 	checks, err := a.ReadinessChecks()
 	if err != nil {
 		return err
 	}
-	handler := server.New(&api.Server{Access: acc, Catalog: cat, Media: med}, server.Options{
+	handler := server.New(&api.Server{Access: acc, Catalog: cat, Media: med, Jobs: jobSvc}, server.Options{
 		Pool:          a.Pool,
 		Logger:        a.Logger,
 		Registerer:    a.Telemetry.Registry,
@@ -107,6 +117,13 @@ func run(ctx context.Context, args []string) error {
 	g, ctx := errgroup.WithContext(ctx)
 	if finalizer != nil {
 		g.Go(func() error { return finalizer.Run(ctx) })
+	}
+	if c.CallbackSecret != "" {
+		internal := http.NewServeMux()
+		internal.Handle(jobs.CallbackPath, jobSvc.Callback())
+		g.Go(func() error {
+			return app.Serve(ctx, app.Server(c.InternalAddr, internal, a.Logger), c.ShutdownTimeout)
+		})
 	}
 	g.Go(func() error {
 		return app.Serve(ctx, app.Server(c.HTTPAddr, handler, a.Logger), c.ShutdownTimeout)
