@@ -15,7 +15,7 @@ require (
 	github.com/exaring/otelpgx v0.12.0
 	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/google/uuid v1.6.0
-	github.com/gracefulinfra/relay-contracts/gen/go v0.1.1-0.20261208163033-938e6fffcaa0
+	github.com/gracefulinfra/relay-contracts/gen/go v0.2.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/oapi-codegen/nullable v1.2.0
 	github.com/pressly/goose/v3 v3.28.0
